@@ -1,0 +1,83 @@
+==================================================================
+  XTRACT UPLOAD  -  put the phone app online (one-time, ~10 min)
+==================================================================
+You only do this once. After that, staff just open a link and either
+snap a bill with the camera or upload a PDF.
+
+------------------------------------------------------------------
+STEP 1.  Make the Google Sheet that collects the rows
+------------------------------------------------------------------
+1. Go to sheets.google.com -> Blank spreadsheet.
+2. Name it e.g. "Xtract Invoice Uploads".
+3. Look at the web address. The long code between /d/ and /edit is the
+   SHEET ID. Copy it. Example:
+   docs.google.com/spreadsheets/d/1AbcDEf...XyZ/edit   <- 1AbcDEf...XyZ
+   (You do NOT need to add any headings - the app makes them itself.)
+
+------------------------------------------------------------------
+STEP 2.  Create the Apps Script project
+------------------------------------------------------------------
+1. Go to script.google.com -> New project.
+2. Rename it (top-left) to "Xtract Upload".
+3. Delete whatever is in the Code.gs box, then open Code.gs from this
+   folder, copy ALL of it, and paste it in.
+4. Click the + next to "Files" -> HTML -> name it exactly:  Index
+   (no .html). Delete its sample content, then paste ALL of Index.html
+   from this folder.
+
+------------------------------------------------------------------
+STEP 3.  Fill in the 4 settings (top of Code.gs)
+------------------------------------------------------------------
+   GEMINI_API_KEY = your AIza... key  (same one you used for testing)
+   SHEET_ID       = the ID you copied in Step 1
+   CREW_PIN       = a simple PIN for staff (e.g. 4253)
+   GEMINI_MODEL   = leave as gemini-2.5-flash
+Click the floppy-disk Save icon.
+
+------------------------------------------------------------------
+STEP 4.  Publish it as a web app
+------------------------------------------------------------------
+1. Top-right: Deploy -> New deployment.
+2. Click the gear -> Web app.
+3. Description: "v1".  Execute as: Me.  Who has access: Anyone.
+4. Deploy.  Google will ask you to AUTHORIZE - say Allow.
+   (It needs permission to use your Sheet, save photos to your Drive,
+    and reach Gemini. This is normal and stays in your account.)
+5. Copy the Web app URL (it ends in /exec). That link IS the app.
+
+   NOTE: every time you change the code later, you must Deploy ->
+   Manage deployments -> edit (pencil) -> Version: New -> Deploy,
+   or the live link keeps showing the old version.
+
+------------------------------------------------------------------
+STEP 5.  Put it on a phone (and test it yourself first)
+------------------------------------------------------------------
+1. Open the /exec link on your phone's browser.
+2. Browser menu -> "Add to Home Screen" -> you get an Xtract icon.
+3. Open it: type the PIN, your name, your site (asked once, remembered).
+4. Either tap "Take photo of bill" and snap a paper bill, OR tap
+   "Upload a PDF / file" to pick a PDF already on the phone (e.g. an
+   e-invoice the vendor emailed). Then tap "Send bill".
+   (Photos are shrunk automatically; PDFs are sent as-is and Gemini
+    reads them directly.)
+5. Open your Sheet - a new row should appear, status "Read - review",
+   with a link to the photo. Done!
+
+------------------------------------------------------------------
+IF SOMETHING LOOKS WRONG (easy debugging)
+------------------------------------------------------------------
+* A row says "ERROR" -> read the "Error" column; it says why.
+* Fields look off -> open the "AI Raw" column to see exactly what the
+  AI read, and click "Photo Link" to see the actual bill.
+* "Wrong PIN" -> the PIN in the app must match CREW_PIN in Code.gs.
+* Nothing happens -> make sure you Deployed a NEW version after editing.
+
+MULTIPLE BILLS IN ONE PDF:
+A PDF with several SEPARATE bills makes several rows (one per bill),
+all sharing the same Photo Link, with IDs like X-...-01, X-...-02.
+The app tells the sender how many it found - always check that the
+count matches the number of bills you actually sent, because the AI
+can occasionally miscount where one bill ends and the next begins.
+
+To share with the crew: just send them the /exec link and the PIN.
+==================================================================
