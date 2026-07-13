@@ -20,10 +20,14 @@
 //    This project is private to your Google account, so the key stays safe here.
 var GEMINI_API_KEY = "PASTE-YOUR-GEMINI-KEY-HERE";
 
-// 2) The ID of the Google Sheet that will collect the rows.
-//    Open the Sheet, look at the address bar:
+// 2) THREE separate Google Sheets - one per mode. Open each Sheet and copy
+//    the long ID from the address bar:
 //    docs.google.com/spreadsheets/d/THIS-LONG-PART-IS-THE-ID/edit
-var SHEET_ID = "PASTE-YOUR-SHEET-ID-HERE";
+//    (If you leave a Checklist/Card ID blank, that mode falls back to the
+//     Bills sheet, so nothing breaks - but the plan is 3 separate sheets.)
+var SHEET_ID           = "PASTE-YOUR-BILLS-SHEET-ID-HERE";       // 📄 Bill
+var CHECKLIST_SHEET_ID = "PASTE-YOUR-CHECKLIST-SHEET-ID-HERE";   // ☑️ Checklist
+var CARD_SHEET_ID      = "PASTE-YOUR-VENDOR-SHEET-ID-HERE";      // 👤 Card
 
 // 3) A simple PIN your site staff type once to use the app. Change anytime.
 var CREW_PIN = "1234";
@@ -474,8 +478,16 @@ function callGeminiWithPrompt_(b64, mime, prompt) {
   return "";
 }
 
+// Returns a usable Sheet ID for a mode, falling back to the Bills sheet
+// if the mode's own ID was left blank or still a placeholder.
+function resolveSheetId_(id) {
+  var s = String(id || "").trim();
+  if (!s || s.indexOf("PASTE-") === 0) return SHEET_ID;
+  return s;
+}
+
 function getChecklistSheet_() {
-  var ss = SpreadsheetApp.openById(SHEET_ID);
+  var ss = SpreadsheetApp.openById(resolveSheetId_(CHECKLIST_SHEET_ID));
   var sh = ss.getSheetByName(CHECKLIST_TAB);
   if (!sh) sh = ss.insertSheet(CHECKLIST_TAB);
   if (sh.getLastRow() === 0) {
@@ -642,7 +654,7 @@ function processCard(payload) {
 }
 
 function getCardSheet_() {
-  var ss = SpreadsheetApp.openById(SHEET_ID);
+  var ss = SpreadsheetApp.openById(resolveSheetId_(CARD_SHEET_ID));
   var sh = ss.getSheetByName(CARD_TAB);
   if (!sh) sh = ss.insertSheet(CARD_TAB);
   if (sh.getLastRow() === 0) {
