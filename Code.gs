@@ -313,3 +313,193 @@ function getPhotoFolder_() {
   props.setProperty("PHOTO_FOLDER_ID", f.getId());
   return f;
 }
+
+
+// ===================================================================
+//  CHECKLIST MODE  –  Process Coordinator photos the paper form EOD.
+//  Results go to a separate "Checklist Log" tab in the same Sheet.
+// ===================================================================
+
+var CHECKLIST_TAB = "Checklist Log";
+
+var CHECKLIST_HEADERS = [
+  "Log ID", "Date", "Submitted At", "Process Coordinator",
+  "Task", "Owner", "Department", "Deadline", "Status",
+  "Photo Link", "AI Raw", "Error"
+];
+
+var CHECKLIST_PROMPT = [
+  "This is a photo of a printed daily accounting checklist form.",
+  "The form has columns: Task Description | Owned By | Department | Deadline | Tick.",
+  "Read every task row carefully.",
+  "Return ONLY a JSON array — no commentary, no markdown. Each element is one task row:",
+  "{",
+  '  "task": "full task description text",',
+  '  "owner": "name from the Owned By column",',
+  '  "department": "department name",',
+  '  "deadline": "deadline text e.g. EOD, T+1, Before 10:15 AM, On a need basis",',
+  '  "status": "Done if there is any tick mark or handwriting in the Tick column; Not Done if blank"',
+  "}",
+  "Rules:",
+  "- Include EVERY task row even if the Tick column is blank.",
+  "- status must be exactly the word Done or Not Done — nothing else.",
+  "- If task text is unclear, write your best reading followed by (unclear).",
+  "- Return an array even if only one task is visible.",
+  "- Do not skip any rows."
+].join("\n");
+
+var CHECKLIST_FIELD_MAP = {
+  "task":       "Task",
+  "owner":      "Owner",
+  "department": "Department",
+  "deadline":   "Deadline",
+  "status":     "Status"
+};
+
+/**
+ * Called by the phone when mode = "checklist".
+ * payload = {pin, name, b64, mime, filename}
+ * Returns {ok, id, total, done, notDone} or {ok:false, error}
+ */
+function processChecklist(payload) {
+  try {
+    if (!payload || payload.pin !== CREW_PIN) {
+      return { ok: false, error: "Wrong PIN - ask the office for the correct one." };
+    }
+    if (!payload.b64) {
+      return { ok: false, error: "No photo received - please try again." };
+    }
+
+    var by   = String(payload.name || "").trim() || "(unknown)";
+    var mime = payload.mime || "image/jpeg";
+    var now  = new Date();
+    var dateStr = Utilities.formatDate(now, "GMT+5:30", "dd/MM/yyyy");
+    var timeStr = Utilities.formatDate(now, "GMT+5:30", "dd/MM/yyyy HH:mm");
+    var id   = "CL-" + Utilities.formatDate(now, "GMT+5:30", "yyMMdd-HHmmss");
+
+    // Save photo to Drive (always — even if AI fails, the paper is preserved).
+    var fname  = payload.filename || (id + ".jpg");
+    var blob   = Utilities.newBlob(Utilities.base64Decode(payload.b64), mime, fname);
+    var photo  = getChecklistFolder_().createFile(blob);
+    var photoLink = photo.getUrl();
+
+    // Ask Gemini to read the checklist.
+    var raw  = callGeminiWithPrompt_(payload.b64, mime, CHECKLIST_PROMPT);
+    var list = parseInvoices_(raw);   // reuses the existing array parser
+
+    var sh = getChecklistSheet_();
+
+    if (!list || !list.length) {
+      var errRow = blankChecklistRow_();
+      errRow[clCol_("Log ID")]              = id;
+      errRow[clCol_("Date")]                = dateStr;
+      errRow[clCol_("Submitted At")]        = timeStr;
+      errRow[clCol_("Process Coordinator")] = by;
+      errRow[clCol_("Status")]              = "ERROR";
+      errRow[clCol_("Photo Link")]          = photoLink;
+      errRow[clCol_("AI Raw")]              = String(raw).slice(0, 5000);
+      errRow[clCol_("Error")]               = "AI did not return readable data.";
+      sh.appendRow(errRow);
+      return { ok: false, error: "Could not read the checklist - try a clearer photo." };
+    }
+
+    var doneCount = 0, notDoneCount = 0;
+    for (var n = 0; n < list.length; n++) {
+      var data = list[n];
+      var row  = blankChecklistRow_();
+      row[clCol_("Log ID")]              = id + "-" + pad2_(n + 1);
+      row[clCol_("Date")]                = dateStr;
+      row[clCol_("Submitted At")]        = timeStr;
+      row[clCol_("Process Coordinator")] = by;
+      row[clCol_("Photo Link")]          = photoLink;
+      row[clCol_("AI Raw")]              = JSON.stringify(data).slice(0, 500);
+
+      for (var key in CHECKLIST_FIELD_MAP) {
+        var val = (data[key] == null) ? "" : String(data[key]).trim();
+        row[clCol_(CHECKLIST_FIELD_MAP[key])] = val;
+        if (key === "status") {
+          if (val === "Done")     doneCount++;
+          if (val === "Not Done") notDoneCount++;
+        }
+      }
+      sh.appendRow(row);
+    }
+
+    return { ok: true, id: id, total: list.length,
+             done: doneCount, notDone: notDoneCount };
+
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+}
+
+// Gemini call that accepts a custom prompt (bills use the global PROMPT;
+// checklist uses CHECKLIST_PROMPT).
+function callGeminiWithPrompt_(b64, mime, prompt) {
+  var url = "https://generativelanguage.googleapis.com/v1beta/models/"
+          + GEMINI_MODEL + ":generateContent?key=" + GEMINI_API_KEY;
+  var body = {
+    contents: [{
+      parts: [
+        { text: prompt },
+        { inline_data: { mime_type: mime, data: b64 } }
+      ]
+    }],
+    generationConfig: {
+      temperature: 0,
+      maxOutputTokens: 8192,
+      thinkingConfig: { thinkingBudget: 0 }
+    }
+  };
+  var waits = [3, 6, 12, 20];
+  for (var i = 0; i <= waits.length; i++) {
+    var resp = UrlFetchApp.fetch(url, {
+      method: "post", contentType: "application/json",
+      payload: JSON.stringify(body), muteHttpExceptions: true
+    });
+    var code = resp.getResponseCode();
+    if (code === 200) {
+      var out   = JSON.parse(resp.getContentText());
+      var cands = out.candidates || [];
+      if (!cands.length) return "";
+      var parts = (cands[0].content && cands[0].content.parts) || [];
+      return parts.map(function (p) { return p.text || ""; }).join("");
+    }
+    if ((code === 503 || code === 429) && i < waits.length) {
+      Utilities.sleep(waits[i] * 1000);
+      continue;
+    }
+    throw new Error("Gemini HTTP " + code + ": " + resp.getContentText().slice(0, 300));
+  }
+  return "";
+}
+
+function getChecklistSheet_() {
+  var ss = SpreadsheetApp.openById(SHEET_ID);
+  var sh = ss.getSheetByName(CHECKLIST_TAB);
+  if (!sh) sh = ss.insertSheet(CHECKLIST_TAB);
+  if (sh.getLastRow() === 0) {
+    sh.appendRow(CHECKLIST_HEADERS);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function blankChecklistRow_() {
+  return CHECKLIST_HEADERS.map(function () { return ""; });
+}
+
+function clCol_(header) {
+  return CHECKLIST_HEADERS.indexOf(header);
+}
+
+function getChecklistFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var fid   = props.getProperty("CHECKLIST_FOLDER_ID");
+  if (fid) {
+    try { return DriveApp.getFolderById(fid); } catch (e) { }
+  }
+  var f = DriveApp.createFolder("Xtract Checklist Photos");
+  props.setProperty("CHECKLIST_FOLDER_ID", f.getId());
+  return f;
+}
