@@ -503,3 +503,170 @@ function getChecklistFolder_() {
   props.setProperty("CHECKLIST_FOLDER_ID", f.getId());
   return f;
 }
+
+
+// ===================================================================
+//  CARD MODE  –  Process Coordinator photos / uploads a business card.
+//  Each card becomes a row in a "Vendor Directory" tab in the Sheet.
+// ===================================================================
+
+var CARD_TAB = "Vendor Directory";
+
+var CARD_HEADERS = [
+  "Vendor ID", "Captured At", "Captured By",
+  "Company Name", "Brand / Trade Name", "Category", "Company Type",
+  "Contact Person", "Designation",
+  "Mobile 1", "Mobile 2", "Landline / Tel",
+  "Contact Email", "Company Email", "Address", "Website",
+  "Status", "Photo Link", "AI Raw", "Error"
+];
+
+var CARD_PROMPT = [
+  "You are reading a photo that may contain ONE OR MORE business cards.",
+  "Read the printed text on each card carefully (company logos, names, phone",
+  "numbers, emails, addresses).",
+  "Reply with ONLY a JSON ARRAY (no commentary, no markdown). Each element is",
+  "one business card with exactly these keys:",
+  "{",
+  '  "company_name": "full company / firm name, e.g. Johnson Lifts Private Limited (else empty)",',
+  '  "brand_name": "brand or trade name shown on the card, e.g. TnS (else empty)",',
+  '  "category": "what they sell or do, e.g. Toughened Glass, Lifts, Pre-engineered Buildings (else empty)",',
+  '  "company_type": "Private Limited / LLP / Proprietor etc. if stated (else empty)",',
+  '  "contact_person": "the person named on the card (else empty)",',
+  '  "designation": "their job title, e.g. Sales & Marketing (else empty)",',
+  '  "mobile_1": "primary mobile number with country code if shown (else empty)",',
+  '  "mobile_2": "second mobile number if a second one is printed (else empty)",',
+  '  "landline": "landline or STD telephone number (else empty)",',
+  '  "contact_email": "the individual person email if shown (else empty)",',
+  '  "company_email": "a general company email like info@ or sales@ (else empty)",',
+  '  "address": "full postal address as printed on the card (else empty)",',
+  '  "website": "company website URL (else empty)"',
+  "}",
+  "Rules:",
+  "- Return an ARRAY even if there is only one card (an array with one object).",
+  "- Make one object per SEPARATE card. Do not merge two cards.",
+  "- Read exactly what is printed, including the country code on phone numbers.",
+  "- If a field is not on the card, use an empty string.",
+  "- contact_person is a human name; company_name is the business."
+].join("\n");
+
+var CARD_FIELD_MAP = {
+  "company_name":   "Company Name",
+  "brand_name":     "Brand / Trade Name",
+  "category":       "Category",
+  "company_type":   "Company Type",
+  "contact_person": "Contact Person",
+  "designation":    "Designation",
+  "mobile_1":       "Mobile 1",
+  "mobile_2":       "Mobile 2",
+  "landline":       "Landline / Tel",
+  "contact_email":  "Contact Email",
+  "company_email":  "Company Email",
+  "address":        "Address",
+  "website":        "Website"
+};
+
+/**
+ * Called by the phone when mode = "card".
+ * payload = {pin, name, b64, mime, filename}
+ * Returns {ok, id, count, first:{company, person}} or {ok:false, error}
+ */
+function processCard(payload) {
+  try {
+    if (!payload || payload.pin !== CREW_PIN) {
+      return { ok: false, error: "Wrong PIN - ask the office for the correct one." };
+    }
+    if (!payload.b64) {
+      return { ok: false, error: "No photo received - please try again." };
+    }
+
+    var by   = String(payload.name || "").trim() || "(unknown)";
+    var mime = payload.mime || "image/jpeg";
+    var now  = new Date();
+    var whenStr = Utilities.formatDate(now, "GMT+5:30", "dd/MM/yyyy HH:mm");
+    var idBase  = "V-" + Utilities.formatDate(now, "GMT+5:30", "yyMMdd-HHmmss");
+
+    // Save the card image to Drive (never lost, even if AI fails).
+    var fname = payload.filename || (idBase + ".jpg");
+    var blob  = Utilities.newBlob(Utilities.base64Decode(payload.b64), mime, fname);
+    var photo = getCardFolder_().createFile(blob);
+    var photoLink = photo.getUrl();
+
+    var raw  = callGeminiWithPrompt_(payload.b64, mime, CARD_PROMPT);
+    var list = parseInvoices_(raw);   // reuses the array parser
+
+    var sh = getCardSheet_();
+
+    if (!list || !list.length) {
+      var errRow = blankCardRow_();
+      errRow[cardCol_("Vendor ID")]   = idBase;
+      errRow[cardCol_("Captured At")] = whenStr;
+      errRow[cardCol_("Captured By")] = by;
+      errRow[cardCol_("Status")]      = "ERROR";
+      errRow[cardCol_("Photo Link")]  = photoLink;
+      errRow[cardCol_("AI Raw")]      = String(raw).slice(0, 5000);
+      errRow[cardCol_("Error")]       = "AI did not return readable data.";
+      sh.appendRow(errRow);
+      return { ok: false, error: "Could not read the card - try a clearer photo." };
+    }
+
+    var multi = list.length > 1;
+    var firstCompany = "", firstPerson = "";
+    for (var n = 0; n < list.length; n++) {
+      var data = list[n];
+      var row  = blankCardRow_();
+      row[cardCol_("Vendor ID")]   = multi ? (idBase + "-" + pad2_(n + 1)) : idBase;
+      row[cardCol_("Captured At")] = whenStr;
+      row[cardCol_("Captured By")] = by;
+      row[cardCol_("Status")]      = "New - review";
+      row[cardCol_("Photo Link")]  = photoLink;
+      row[cardCol_("AI Raw")]      = JSON.stringify(data).slice(0, 500);
+
+      for (var key in CARD_FIELD_MAP) {
+        var val = (data[key] == null) ? "" : String(data[key]).trim();
+        row[cardCol_(CARD_FIELD_MAP[key])] = val;
+      }
+      sh.appendRow(row);
+      if (n === 0) {
+        firstCompany = String(data.company_name || "").trim();
+        firstPerson  = String(data.contact_person || "").trim();
+      }
+    }
+
+    return { ok: true, id: idBase, count: list.length,
+             first: { company: firstCompany, person: firstPerson } };
+
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+}
+
+function getCardSheet_() {
+  var ss = SpreadsheetApp.openById(SHEET_ID);
+  var sh = ss.getSheetByName(CARD_TAB);
+  if (!sh) sh = ss.insertSheet(CARD_TAB);
+  if (sh.getLastRow() === 0) {
+    sh.appendRow(CARD_HEADERS);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function blankCardRow_() {
+  return CARD_HEADERS.map(function () { return ""; });
+}
+
+function cardCol_(header) {
+  return CARD_HEADERS.indexOf(header);
+}
+
+function getCardFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var fid   = props.getProperty("CARD_FOLDER_ID");
+  if (fid) {
+    try { return DriveApp.getFolderById(fid); } catch (e) { }
+  }
+  var f = DriveApp.createFolder("Xtract Business Cards");
+  props.setProperty("CARD_FOLDER_ID", f.getId());
+  return f;
+}

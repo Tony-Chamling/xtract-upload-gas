@@ -72,6 +72,7 @@
     <div class="mode-toggle">
       <button class="mode-btn active" id="modeBill" onclick="setMode('bill')">📄 Bill</button>
       <button class="mode-btn" id="modeChecklist" onclick="setMode('checklist')">☑️ Checklist</button>
+      <button class="mode-btn" id="modeCard" onclick="setMode('card')">👤 Card</button>
     </div>
     <input id="file" type="file" accept="image/*" capture="environment" class="hidden" onchange="onPick(this)">
     <input id="filePdf" type="file" accept="application/pdf,image/*" class="hidden" onchange="onPick(this)">
@@ -105,9 +106,15 @@
     currentMode = m;
     document.getElementById("modeBill").classList.toggle("active", m === "bill");
     document.getElementById("modeChecklist").classList.toggle("active", m === "checklist");
-    var isCL = m === "checklist";
-    document.getElementById("photoBtn").textContent  = isCL ? "📷 Take photo of checklist" : "📷 Take photo of bill";
-    document.getElementById("uploadBtn").style.display = isCL ? "none" : "block";
+    document.getElementById("modeCard").classList.toggle("active", m === "card");
+    var photoTxt = { bill: "📷 Take photo of bill",
+                     checklist: "📷 Take photo of checklist",
+                     card: "📷 Take photo of card" }[m];
+    document.getElementById("photoBtn").textContent = photoTxt;
+    // Checklist has no file-upload option; Bill & Card do.
+    document.getElementById("uploadBtn").style.display = (m === "checklist") ? "none" : "block";
+    document.getElementById("uploadBtn").textContent =
+      (m === "card") ? "🖼️ Upload a card image" : "📄 Upload a PDF / file";
     reset();
   }
 
@@ -218,6 +225,13 @@
         .withSuccessHandler(onChecklistResult)
         .withFailureHandler(onFail)
         .processChecklist(payload);
+    } else if (currentMode === "card") {
+      document.querySelector("#working p").innerHTML =
+        "Reading the card…<br><small>(this can take a few seconds)</small>";
+      google.script.run
+        .withSuccessHandler(onCardResult)
+        .withFailureHandler(onFail)
+        .processCard(payload);
     } else {
       document.querySelector("#working p").innerHTML =
         "Reading the bill…<br><small>(this can take a few seconds)</small>";
@@ -226,6 +240,33 @@
         .withFailureHandler(onFail)
         .processInvoice(payload);
     }
+  }
+
+  function onCardResult(res) {
+    var box = document.getElementById("result");
+    if (!res || !res.ok) {
+      box.innerHTML = "<span class='badge err'>Not saved</span>" +
+        "<h3 style='margin-top:12px'>" + esc(res ? res.error : "Unknown error") + "</h3>" +
+        "<button class='btn' onclick='reset();start()'>Try again</button>";
+      show("result"); return;
+    }
+    var n = res.count || 1;
+    var f = res.first || {};
+    var head = (n > 1) ? (n + " cards saved to the office") : "Card saved to the office";
+    var detail = "";
+    if (f.company || f.person) {
+      detail = "<div class='field'><b>Company</b><span>" + esc(f.company || "—") + "</span></div>" +
+               "<div class='field'><b>Contact</b><span>" + esc(f.person || "—") + "</span></div>";
+    }
+    var more = (n > 1)
+      ? "<p class='sub' style='margin-top:10px'>Showing the first — all " + n +
+        " are in the Vendor Directory tab. Please confirm the count.</p>"
+      : "<p class='sub' style='margin-top:10px'>It's in the Vendor Directory tab of the sheet.</p>";
+    box.innerHTML =
+      "<span class='badge ok'>Saved ✓</span>" +
+      "<h3 style='margin-top:12px'>" + esc(head) + "</h3>" + detail + more +
+      "<button class='btn' onclick='reset();start()'>Scan another card</button>";
+    show("result");
   }
 
   function onChecklistResult(res) {
