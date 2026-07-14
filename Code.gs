@@ -25,9 +25,9 @@ var GEMINI_API_KEY = "PASTE-YOUR-GEMINI-KEY-HERE";
 //    docs.google.com/spreadsheets/d/THIS-LONG-PART-IS-THE-ID/edit
 //    (If you leave a Checklist/Card ID blank, that mode falls back to the
 //     Bills sheet, so nothing breaks - but the plan is 3 separate sheets.)
-var SHEET_ID           = "PASTE-YOUR-BILLS-SHEET-ID-HERE";       // 📄 Bill
-var CHECKLIST_SHEET_ID = "PASTE-YOUR-CHECKLIST-SHEET-ID-HERE";   // ☑️ Checklist
-var CARD_SHEET_ID      = "PASTE-YOUR-VENDOR-SHEET-ID-HERE";      // 👤 Card
+var SHEET_ID           = "17ZlM2FyRx5LPGFhgHnNOXRnePFGwlfFUZDrgwmJXbI4";       // 📄 Bill
+var CHECKLIST_SHEET_ID = "14x9TYSDgYQCwu9SOVllu0zOkomN9NbgFmDc8sW-WSPY";   // ☑️ Checklist
+var CARD_SHEET_ID      = "1TBd6GP5zAz0mKNmSwXZAw6l-A0HPz2OUIn_UKAGZpvA";      // 👤 Card
 
 // 3) A simple PIN your site staff type once to use the app. Change anytime.
 var CREW_PIN = "1234";
@@ -682,3 +682,4 @@ function getCardFolder_() {
   props.setProperty("CARD_FOLDER_ID", f.getId());
   return f;
 }
+
