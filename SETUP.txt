@@ -55,13 +55,21 @@ STEP 5.  Put it on a phone (and test it yourself first)
 1. Open the /exec link on your phone's browser.
 2. Browser menu -> "Add to Home Screen" -> you get an Xtract icon.
 3. Open it: type the PIN, your name, your site (asked once, remembered).
-4. Either tap "Take photo of bill" and snap a paper bill, OR tap
-   "Upload a PDF / file" to pick a PDF already on the phone (e.g. an
-   e-invoice the vendor emailed). Then tap "Send bill".
+4. Pick a mode at the top: Bill / Checklist / Card. Then snap photos
+   with "Camera" or pick files with "Upload" (you can select several
+   at once, PDFs too). Each one joins a list - snap 10 bills in a row
+   if you like, remove any with the X. Then ONE tap on "Send".
    (Photos are shrunk automatically; PDFs are sent as-is and Gemini
     reads them directly.)
-5. Open your Sheet - a new row should appear, status "Read - review",
-   with a link to the photo. Done!
+5. Watch the tick list: green tick = saved to the sheet, red X =
+   failed. A failed item KEEPS its photo - just tap "Retry", no need
+   to snap it again. Switching mode clears the list (it asks first).
+6. Open your Sheet - new rows appear, status "Read - review",
+   each with a link to the photo. Done!
+
+UPDATING FROM v1: paste BOTH files fully (Code.gs and Index),
+then Deploy -> Manage deployments -> edit (pencil) -> Version: New
+-> Deploy. No new permission questions will be asked.
 
 ------------------------------------------------------------------
 IF SOMETHING LOOKS WRONG (easy debugging)
@@ -71,6 +79,9 @@ IF SOMETHING LOOKS WRONG (easy debugging)
   AI read, and click "Photo Link" to see the actual bill.
 * "Wrong PIN" -> the PIN in the app must match CREW_PIN in Code.gs.
 * Nothing happens -> make sure you Deployed a NEW version after editing.
+* A red box saying "Something broke in the app itself" -> tap
+  "Copy details" and send that text to the office / to Claude.
+* "Sheet is busy" -> two phones sent at the same instant; just Retry.
 
 MULTIPLE BILLS IN ONE PDF:
 A PDF with several SEPARATE bills makes several rows (one per bill),
