@@ -1,0 +1,90 @@
+// Mocked Google Apps Script globals so Code.gs runs in Node (L2 harness).
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm');
+
+function makeEnv() {
+  const calls = { fetch: [], setValue: 0, setValues: 0, appendRow: 0 };
+  const lock = { acquired: 0, released: 0, nextTryLock: true };
+  const docs = {};            // sheetId -> {getSheetByName, insertSheet, _tabs}
+  const fetchQueue = [];      // responses popped by UrlFetchApp.fetch
+
+  function makeTab(name) {
+    const rows = [];
+    function ensure(r, c) {
+      while (rows.length < r) rows.push([]);
+      while (rows[r-1].length < c) rows[r-1].push('');
+    }
+    const tab = {
+      name, rows,
+      getLastRow: () => rows.length,
+      setFrozenRows: () => {},
+      appendRow: r => { calls.appendRow++; rows.push(r.slice()); },
+      getRange: (r, c, nr, nc) => ({
+        setValue: v => { calls.setValue++; ensure(r, c); rows[r-1][c-1] = v; },
+        setValues: vals => {
+          calls.setValues++;
+          for (let i = 0; i < vals.length; i++) rows[r-1+i] = vals[i].slice();
+        }
+      })
+    };
+    return tab;
+  }
+  function makeDoc() {
+    const tabs = {};
+    return {
+      _tabs: tabs,
+      getSheetByName: n => tabs[n] || null,
+      insertSheet: n => (tabs[n] = makeTab(n))
+    };
+  }
+  function folder(n) {
+    return { createFile: b => ({ getUrl: () => 'drive://' + (b.n || n) }), getId: () => 'fid-' + n };
+  }
+
+  const props = {};
+  const g = {
+    console,
+    SpreadsheetApp: { openById: id => (docs[id] = docs[id] || makeDoc()) },
+    UrlFetchApp: { fetch: (url, o) => {
+      calls.fetch.push({ url, opts: o, payload: JSON.parse(o.payload) });
+      if (!fetchQueue.length) throw new Error('mock: fetchQueue empty');
+      return fetchQueue.shift();
+    } },
+    Utilities: {
+      base64Decode: s => s,
+      newBlob: (d, m, n) => ({ d, m, n }),
+      sleep: () => {},
+      formatDate: (d, tz, fmt) => fmt === 'yyMMdd-HHmmss' ? '260714-101500'
+        : fmt === 'dd/MM/yyyy HH:mm' ? '14/07/2026 10:15'
+        : fmt === 'dd/MM/yyyy' ? '14/07/2026' : ('FMT?' + fmt)
+    },
+    DriveApp: {
+      createFolder: n => folder(n),
+      getFolderById: id => folder(id)
+    },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: k => props[k] || null,
+      setProperty: (k, v) => { props[k] = v; }
+    }) },
+    LockService: { getScriptLock: () => ({
+      tryLock: () => { lock.acquired++; return lock.nextTryLock; },
+      releaseLock: () => { lock.released++; }
+    }) },
+    HtmlService: { XFrameOptionsMode: { ALLOWALL: 1 },
+      createHtmlOutputFromFile: () => ({ setTitle(){return this;}, addMetaTag(){return this;}, setXFrameOptionsMode(){return this;} }) }
+  };
+  return { g, calls, docs, fetchQueue, lock };
+}
+
+function loadGas(env) {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
+  const ctx = vm.createContext(env.g);
+  vm.runInContext(src, ctx, { filename: 'Code.gs' });
+  return ctx;
+}
+const geminiOK = arr => ({ getResponseCode: () => 200, getContentText: () =>
+  JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(arr) }] } }] }) });
+const gemini503 = () => ({ getResponseCode: () => 503, getContentText: () => 'busy' });
+const cell = (tab, rowIdx, header, headers) => tab.rows[rowIdx][headers.indexOf(header)];
+
+module.exports = { makeEnv, loadGas, geminiOK, gemini503, cell };
