@@ -81,6 +81,25 @@ var PROMPT = [
   "- total = the grand total payable. Never use a phone number, pincode, GSTIN, or a line-item amount as the total."
 ].join("\n");
 
+// Used when the staff send SEVERAL photos in one go - treated as the pages of
+// ONE bill (e.g. a two-page invoice). We ask for a single combined record.
+var BILL_MERGE_PROMPT = [
+  "You are given SEVERAL photos that are the PAGES of ONE SINGLE invoice / bill",
+  "(the same bill photographed across more than one page).",
+  "Combine everything into ONE single invoice record.",
+  "Reply with ONLY a JSON ARRAY containing EXACTLY ONE object with these keys:",
+  "{",
+  ' "date":"", "invoice_no":"", "vendor_name":"", "billed_to":"", "gstin":"",',
+  ' "pan":"", "bank_name":"", "account_no":"", "ifsc":"", "total":""',
+  "}",
+  "Rules:",
+  "- Return an array with EXACTLY ONE object - never more than one.",
+  "- The grand total is the FINAL payable amount, usually on the last page.",
+  "- Bank details are often on the last page; the vendor name on the first.",
+  "- pan: if not printed, derive it from the GSTIN (its characters 3-12).",
+  "- total: digits only, no commas or symbols. Read handwriting too."
+].join("\n");
+
 // Maps Gemini's JSON keys -> the sheet column headers.
 var FIELD_MAP = {
   "date": "Date",
@@ -171,6 +190,28 @@ var CARD_PROMPT = [
   "- contact_person is a human name; company_name is the business."
 ].join("\n");
 
+// Used when the staff send SEVERAL photos in one go - treated as the front,
+// back and extra sides of ONE SINGLE card. We ask for one combined record.
+var CARD_MERGE_PROMPT = [
+  "You are given SEVERAL photos that are different SIDES or VIEWS of ONE SINGLE",
+  "business card (for example the front and the back, or a close-up of the phone",
+  "numbers). They belong to the SAME company and the SAME person.",
+  "Combine everything visible across ALL the photos into ONE single record.",
+  "Reply with ONLY a JSON ARRAY containing EXACTLY ONE object, with these keys:",
+  "{",
+  '  "company_name":"", "brand_name":"", "category":"", "company_type":"",',
+  '  "contact_person":"", "designation":"", "mobile_1":"", "mobile_2":"",',
+  '  "landline":"", "contact_email":"", "company_email":"", "address":"", "website":""',
+  "}",
+  "Rules:",
+  "- Return an array with EXACTLY ONE object - never more than one.",
+  "- Merge the sides: if the front has the name and the back has an extra number,",
+  "  put BOTH into the one record. If the same value appears on two sides, keep it once.",
+  "- If two different mobile numbers appear, use mobile_1 and mobile_2.",
+  "- Read exactly what is printed, including the country code and any handwriting.",
+  "- If a field is nowhere on any side, use an empty string."
+].join("\n");
+
 var CARD_FIELD_MAP = {
   "company_name":   "Company Name",
   "brand_name":     "Brand / Trade Name",
@@ -208,7 +249,7 @@ var MODES = {
     idPrefix: "X-", idRand: true,
     sheetId: function () { return SHEET_ID; },
     tab: SHEET_TAB, headers: HEADERS,
-    prompt: PROMPT, fieldKeys: Object.keys(FIELD_MAP),
+    prompt: PROMPT, mergePrompt: BILL_MERGE_PROMPT, fieldKeys: Object.keys(FIELD_MAP),
     folderProp: "PHOTO_FOLDER_ID", folderName: "Xtract Invoice Photos",
     readFailMsg: "Could not read the bill - try a clearer file.",
     row: function (data, n, total, ctx, out) {
@@ -297,7 +338,7 @@ var MODES = {
     idPrefix: "V-", idRand: false,
     sheetId: function () { return CARD_SHEET_ID; },
     tab: CARD_TAB, headers: CARD_HEADERS,
-    prompt: CARD_PROMPT, fieldKeys: Object.keys(CARD_FIELD_MAP),
+    prompt: CARD_PROMPT, mergePrompt: CARD_MERGE_PROMPT, fieldKeys: Object.keys(CARD_FIELD_MAP),
     folderProp: "CARD_FOLDER_ID", folderName: "Xtract Business Cards",
     readFailMsg: "Could not read the card - try a clearer photo.",
     row: function (data, n, total, ctx, out) {
@@ -345,7 +386,12 @@ function processUpload_(modeKey, payload) {
     if (!payload || payload.pin !== CREW_PIN) {
       return { ok: false, error: "Wrong PIN - ask the office for the correct one." };
     }
-    if (!payload.b64) {
+    // Accept either the new multi-photo shape (images: [{b64,mime,filename},...])
+    // or the original single-photo shape (b64/mime/filename) - both still work.
+    var imgs = (payload.images && payload.images.length)
+      ? payload.images
+      : (payload.b64 ? [{ b64: payload.b64, mime: payload.mime, filename: payload.filename }] : []);
+    if (!imgs.length) {
       return { ok: false, error: "No photo received - please try again." };
     }
     var now = new Date();
@@ -357,16 +403,26 @@ function processUpload_(modeKey, payload) {
       id: M.idPrefix + Utilities.formatDate(now, "GMT+5:30", "yyMMdd-HHmmss")
           + (M.idRand ? "-" + Math.floor(Math.random() * 90 + 10) : "")
     };
-    var mime = payload.mime || "image/jpeg";
+    // 1) EVERY photo to Drive FIRST — even if everything after this fails, the
+    //    originals are never lost. One card's front + back are saved together.
+    var links = [];
+    for (var k = 0; k < imgs.length; k++) {
+      var mimeK  = imgs[k].mime || "image/jpeg";
+      var fnameK = imgs[k].filename || (ctx.id + "-" + pad2_(k + 1) + ".jpg");
+      var blobK  = Utilities.newBlob(Utilities.base64Decode(imgs[k].b64), mimeK, fnameK);
+      links.push(getFolder_(M.folderProp, M.folderName).createFile(blobK).getUrl());
+    }
+    ctx.photoLink = links.join("\n");
 
-    // 1) Photo to Drive FIRST — even if everything after this fails,
-    //    the original is never lost.
-    var fname = payload.filename || (ctx.id + ".jpg");
-    var blob  = Utilities.newBlob(Utilities.base64Decode(payload.b64), mime, fname);
-    ctx.photoLink = getFolder_(M.folderProp, M.folderName).createFile(blob).getUrl();
-
-    // 2) Gemini reads it (enforced-JSON: reply is always a machine-readable array).
-    var raw  = callGemini_(payload.b64, mime, M.prompt, arraySchema_(M.fieldKeys));
+    // 2) Gemini reads ALL the photos in ONE request (enforced-JSON array reply).
+    //    Several photos together = the sides/pages of the SAME item, so we switch
+    //    to the mode's "merge" prompt to get ONE combined record back.
+    var promptToUse = (imgs.length > 1 && M.mergePrompt) ? M.mergePrompt : M.prompt;
+    var parts = [];
+    for (var pj = 0; pj < imgs.length; pj++) {
+      parts.push({ b64: imgs[pj].b64, mime: imgs[pj].mime || "image/jpeg" });
+    }
+    var raw  = callGemini_(parts, promptToUse, arraySchema_(M.fieldKeys));
     var list = parseInvoices_(raw);
     if (!list || !list.length) {
       appendRows_(M, [M.errorRow(ctx, raw)]);
@@ -395,7 +451,8 @@ function appendRows_(M, rows) {
     var sh = ss.getSheetByName(M.tab);
     if (!sh) sh = ss.insertSheet(M.tab);
     if (sh.getLastRow() === 0) { sh.appendRow(M.headers); sh.setFrozenRows(1); }
-    sh.getRange(sh.getLastRow() + 1, 1, rows.length, M.headers.length).setValues(rows);
+    var safe = rows.map(function (r) { return r.map(safeCell_); });
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, M.headers.length).setValues(safe);
   } finally {
     lock.releaseLock();
   }
@@ -408,14 +465,15 @@ function blankRowFor_(headers) {
 }
 
 // ---------------------  the single Gemini caller  ---------------------
-function callGemini_(b64, mime, prompt, schema) {
+function callGemini_(parts, prompt, schema) {
   var url = "https://generativelanguage.googleapis.com/v1beta/models/"
           + GEMINI_MODEL + ":generateContent?key=" + GEMINI_API_KEY;
+  var contentParts = [{ text: prompt }];
+  for (var ci = 0; ci < parts.length; ci++) {
+    contentParts.push({ inline_data: { mime_type: parts[ci].mime || "image/jpeg", data: parts[ci].b64 } });
+  }
   var body = {
-    contents: [{ parts: [
-      { text: prompt },
-      { inline_data: { mime_type: mime, data: b64 } }
-    ]}],
+    contents: [{ parts: contentParts }],
     generationConfig: {
       temperature: 0,
       maxOutputTokens: 8192,                    // room for many bills from one PDF
@@ -491,6 +549,14 @@ function fmtTotal_(v) {
 }
 
 function colOf_(headers, name) { return headers.indexOf(name); }
+
+// Stop Google Sheets treating a value as a formula. A phone number like
+// "+91 98..." (or any text starting with = + - @) would otherwise show #ERROR!.
+// A single leading apostrophe means "plain text" to Sheets and is not displayed.
+function safeCell_(v) {
+  var s = (v == null) ? "" : String(v);
+  return /^[=+\-@]/.test(s) ? ("'" + s) : s;
+}
 
 // The exact JSON shape Gemini must reply with (an array of objects whose
 // keys are the mode's field names, all strings).

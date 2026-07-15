@@ -3,6 +3,8 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
+<!-- Xtract Upload v2.1 — several photos per record (front+back merge) + #ERROR-proof cells -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <style>
   :root{
     --bg:#1B241F; --surf:#263129; --surf2:#33423A;
@@ -73,6 +75,24 @@
         border-top-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px}
   @keyframes s{to{transform:rotate(360deg)}}
   .note{font-size:12px;color:var(--sub);margin-top:18px;text-align:center}
+  .hint{font-size:12.5px;color:var(--sub);margin:2px 2px 0;line-height:1.4}
+  .cardbox{background:var(--surf);border-radius:16px;padding:12px;margin-bottom:10px}
+  .itemhead{display:flex;align-items:center;gap:12px}
+  .thumbs{display:flex;flex-wrap:wrap;gap:10px;margin:12px 2px 2px}
+  .tmini{position:relative;width:58px;height:58px;border-radius:10px;overflow:hidden;
+         background:var(--surf2);flex:none}
+  .tmini img{width:100%;height:100%;object-fit:cover}
+  .tmini .rm{position:absolute;top:-7px;right:-7px;width:22px;height:22px;border:0;
+             border-radius:999px;background:var(--coral);color:var(--ink);font-size:12px;
+             font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .tmini .pg{position:absolute;left:0;bottom:0;right:0;background:rgba(0,0,0,.5);
+             color:#fff;font-size:10px;text-align:center;padding:1px 0;letter-spacing:.3px}
+  .tmini.pdf{display:flex;align-items:center;justify-content:center;color:var(--sub);
+             font-size:12px;font-weight:700}
+  .addside{display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--surf2);
+           background:transparent;color:var(--mint);border-radius:12px;padding:9px 13px;
+           font-size:13px;font-weight:700;cursor:pointer;margin-top:10px}
+  .addside:active{opacity:.7}
   #crash{position:fixed;left:12px;right:12px;bottom:12px;background:var(--corals);
          border:1px solid var(--coral);border-radius:16px;padding:14px;z-index:99}
   #crash h3{margin:0 0 6px;color:var(--coral);font-size:15px}
@@ -117,14 +137,16 @@
       <a href="#" id="qClear" class="hidden" onclick="clearQueue();return false">clear all</a>
     </div>
     <div id="queueList"></div>
-    <input id="file" type="file" accept="image/*" capture="environment" class="hidden" onchange="addFiles(this.files);this.value=''">
-    <input id="filePdf" type="file" accept="application/pdf,image/*" multiple class="hidden" onchange="addFiles(this.files);this.value=''">
+    <p class="hint" id="cardHint"></p>
+    <input id="file"     type="file" accept="image/*" capture="environment" class="hidden" onchange="addFiles(this.files);this.value=''">
+    <input id="filePdf"  type="file" accept="application/pdf,image/*" multiple class="hidden" onchange="addFiles(this.files);this.value=''">
+    <input id="fileSide" type="file" accept="application/pdf,image/*" multiple class="hidden" onchange="addFiles(this.files);this.value=''">
     <div class="row2">
-      <button class="btn ghost" onclick="document.getElementById('file').click()">📷 Camera</button>
-      <button class="btn ghost" id="uploadBtn" onclick="document.getElementById('filePdf').click()">🖼️ Upload</button>
+      <button class="btn ghost" id="camBtn" onclick="pickNew('file')">📷 <span id="camLbl">Camera</span></button>
+      <button class="btn ghost" id="uploadBtn" onclick="pickNew('filePdf')">🖼️ Upload</button>
     </div>
     <button class="btn hidden" id="sendBtn" onclick="send()"></button>
-    <p class="note">VK Shah Group · bills go straight to the office sheet</p>
+    <p class="note">VK Shah Group · goes straight to the office sheet</p>
   </div>
 
   <!-- ===== Sending / result ===== -->
@@ -171,13 +193,18 @@
   }
 
   // ---------- state ----------
-  var queue = [];                 // {b64, mime, name, kind:'img'|'pdf', status:'ready'|'sending'|'done'|'fail', msg, thumb}
+  // Each queue entry is ONE record (a card / bill / sheet) that can hold several
+  // photos (front, back, extra pages). imgs:[{b64,mime,name,thumb,kind}].
+  var queue = [];
+  var attachTo = -1;              // index of the item the next photo joins; -1 = new item
   var currentMode = "bill";
   var busy = false;               // true while the queue is being sent
   var MODE_TXT = {
-    bill:      { noun: "bill",      method: "processInvoice"   },
-    checklist: { noun: "checklist", method: "processChecklist" },
-    card:      { noun: "card",      method: "processCard"      }
+    bill:      { noun:"bill",      item:"Bill",  side:"Page",       method:"processInvoice",
+                 hint:"Tip: for a bill that runs over 2 pages, add each page to the same bill." },
+    checklist: { noun:"checklist", item:"Sheet", side:"Page",       method:"processChecklist", hint:"" },
+    card:      { noun:"card",      item:"Card",  side:"Back / side", method:"processCard",
+                 hint:"Tip: if the card has details on the back, tap “＋ Back / side” on the card — both sides become one row." }
   };
 
   // ---------- identity ----------
@@ -223,27 +250,41 @@
   // ---------- modes ----------
   function setMode(m) {
     if (m === currentMode) return;
-    if (queue.length && !confirm("Switch mode? The current photo list will be cleared.")) return;
-    currentMode = m; queue = [];
+    if (queue.length && !confirm("Switch mode? The current list will be cleared.")) return;
+    currentMode = m; queue = []; attachTo = -1;
     ["Bill", "Checklist", "Card"].forEach(function (n) {
       document.getElementById("mode" + n).classList.toggle("active", n.toLowerCase() === m);
     });
     document.getElementById("uploadBtn").style.display = (m === "checklist") ? "none" : "flex";
+    document.getElementById("camLbl").textContent = (m === "card") ? "New card" : "Camera";
     renderQueue();
   }
 
-  // ---------- queue building ----------
+  // ---------- picking photos ----------
+  // Main buttons start a NEW item; a card's "＋ Back / side" attaches to THAT item.
+  function pickNew(id) { attachTo = -1; document.getElementById(id).click(); }
+  function pickSide(i) { attachTo = i;  document.getElementById("fileSide").click(); }
+
   function addFiles(files) {
-    for (var i = 0; i < files.length; i++) addOne(files[i]);
+    var target = (attachTo >= 0 && queue[attachTo]) ? queue[attachTo] : null;
+    attachTo = -1;
+    for (var i = 0; i < files.length; i++) addOne(files[i], target);
   }
-  function addOne(f) {
+  function addOne(f, target) {
+    function place(img) {
+      if (target) {
+        target.imgs.push(img);
+        if (target.status !== "ready") { target.status = "ready"; target.msg = ""; }
+      } else {
+        queue.push({ imgs: [img], status: "ready", msg: "" });
+      }
+      renderQueue();
+    }
     if (f.type === "application/pdf") {
       var r = new FileReader();
       r.onload = function () {
-        queue.push({ b64: r.result.split(",")[1], mime: "application/pdf",
-                     name: f.name || ("file_" + Date.now() + ".pdf"),
-                     kind: "pdf", status: "ready", msg: "PDF · ready", thumb: null });
-        renderQueue();
+        place({ b64: r.result.split(",")[1], mime: "application/pdf",
+                name: f.name || ("file_" + Date.now() + ".pdf"), kind: "pdf", thumb: null });
       };
       r.onerror = function () { alert("Could not read that PDF — try again."); };
       r.readAsDataURL(f);
@@ -257,57 +298,93 @@
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       var dataUrl = c.toDataURL("image/jpeg", 0.72);
       URL.revokeObjectURL(url);
-      queue.push({ b64: dataUrl.split(",")[1], mime: "image/jpeg",
-                   name: "photo_" + (queue.length + 1) + "_" + Date.now() + ".jpg",
-                   kind: "img", status: "ready", msg: "Photo · ready", thumb: dataUrl });
-      renderQueue();
+      place({ b64: dataUrl.split(",")[1], mime: "image/jpeg",
+              name: "photo_" + Date.now() + ".jpg", kind: "img", thumb: dataUrl });
     };
     img.onerror = function () { URL.revokeObjectURL(url); alert("Could not read that image — try again."); };
     img.src = url;
   }
-  function removeAt(i) { queue.splice(i, 1); renderQueue(); }
+  function removeItem(i) { queue.splice(i, 1); renderQueue(); }
+  function removePhoto(i, j) {
+    queue[i].imgs.splice(j, 1);
+    if (!queue[i].imgs.length) queue.splice(i, 1);   // last photo gone -> drop the item
+    renderQueue();
+  }
   function clearQueue() {
-    if (queue.length && confirm("Remove all photos from the list?")) { queue = []; renderQueue(); }
+    if (queue.length && confirm("Remove everything from the list?")) { queue = []; attachTo = -1; renderQueue(); }
+  }
+
+  function pageLabel(T, j) {
+    if (T.side === "Page") return "pg " + (j + 1);
+    return j === 0 ? "front" : j === 1 ? "back" : "side " + j;
   }
 
   // ---------- rendering (textContent only — never HTML from data) ----------
   function renderQueue() {
+    var T = MODE_TXT[currentMode];
     var list = document.getElementById("queueList");
     list.textContent = "";
     queue.forEach(function (q, i) {
-      var it = document.createElement("div"); it.className = "item";
+      var box = document.createElement("div"); box.className = "cardbox";
+
+      var head = document.createElement("div"); head.className = "itemhead";
       var th = document.createElement("div"); th.className = "thumb";
-      if (q.thumb) { var im = document.createElement("img"); im.src = q.thumb; th.appendChild(im); }
+      if (q.imgs[0] && q.imgs[0].thumb) { var im0 = document.createElement("img"); im0.src = q.imgs[0].thumb; th.appendChild(im0); }
       else th.textContent = "📑";
       var meta = document.createElement("div"); meta.className = "meta";
-      var nm = document.createElement("div"); nm.className = "nm"; nm.textContent = q.name;
-      var st = document.createElement("div"); st.className = "st"; st.textContent = q.msg;
+      var nm = document.createElement("div"); nm.className = "nm"; nm.textContent = T.item + " " + (i + 1);
+      var st = document.createElement("div"); st.className = "st";
+      st.textContent = q.imgs.length + " photo" + (q.imgs.length > 1 ? "s" : "");
       meta.appendChild(nm); meta.appendChild(st);
       var x = document.createElement("button"); x.className = "x"; x.textContent = "✕";
-      x.onclick = function () { removeAt(i); };
-      it.appendChild(th); it.appendChild(meta); it.appendChild(x);
-      list.appendChild(it);
+      x.onclick = function () { removeItem(i); };
+      head.appendChild(th); head.appendChild(meta); head.appendChild(x);
+      box.appendChild(head);
+
+      var strip = document.createElement("div"); strip.className = "thumbs";
+      q.imgs.forEach(function (img, j) {
+        var t = document.createElement("div"); t.className = "tmini" + (img.thumb ? "" : " pdf");
+        if (img.thumb) { var mi = document.createElement("img"); mi.src = img.thumb; t.appendChild(mi); }
+        else t.textContent = "PDF";
+        var pg = document.createElement("div"); pg.className = "pg"; pg.textContent = pageLabel(T, j);
+        t.appendChild(pg);
+        var rm = document.createElement("button"); rm.className = "rm"; rm.textContent = "✕";
+        rm.onclick = function () { removePhoto(i, j); };
+        t.appendChild(rm);
+        strip.appendChild(t);
+      });
+      box.appendChild(strip);
+
+      var add = document.createElement("button"); add.className = "addside";
+      add.textContent = "＋ " + T.side;
+      add.onclick = function () { pickSide(i); };
+      box.appendChild(add);
+
+      list.appendChild(box);
     });
-    var noun = MODE_TXT[currentMode].noun;
+
+    document.getElementById("cardHint").textContent = queue.length ? "" : T.hint;
     document.getElementById("qCount").textContent =
-      queue.length ? (queue.length + " " + noun + (queue.length > 1 ? "s" : "") + " ready") : "No photos yet";
+      queue.length ? (queue.length + " " + T.noun + (queue.length > 1 ? "s" : "") + " ready") : "No photos yet";
     document.getElementById("qClear").classList.toggle("hidden", !queue.length);
     var sb = document.getElementById("sendBtn");
     sb.classList.toggle("hidden", !queue.length);
-    sb.textContent = "Send " + queue.length + " " + noun + (queue.length > 1 ? "s" : "") + "  →";
+    sb.textContent = "Send " + queue.length + " " + T.noun + (queue.length > 1 ? "s" : "") + "  →";
   }
 
   function renderTicks() {
+    var T = MODE_TXT[currentMode];
     var list = document.getElementById("tickList");
     list.textContent = "";
-    queue.forEach(function (q) {
+    queue.forEach(function (q, i) {
       var it = document.createElement("div");
       it.className = "item" + (q.status === "fail" ? " fail" : "");
       var tk = document.createElement("div"); tk.className = "tick " + q.status;
       if (q.status === "sending") { var sp = document.createElement("span"); sp.className = "spin"; tk.appendChild(sp); }
       else tk.textContent = q.status === "done" ? "✓" : q.status === "fail" ? "✕" : "…";
       var meta = document.createElement("div"); meta.className = "meta";
-      var nm = document.createElement("div"); nm.className = "nm"; nm.textContent = q.name;
+      var nm = document.createElement("div"); nm.className = "nm";
+      nm.textContent = T.item + " " + (i + 1) + " · " + q.imgs.length + " photo" + (q.imgs.length > 1 ? "s" : "");
       var st = document.createElement("div");
       st.className = "st " + (q.status === "done" ? "done" : q.status === "sending" ? "work" : "");
       st.textContent = q.msg;
@@ -325,7 +402,7 @@
       else if (q.status === "fail") failN++; else workN++; });
     var stats = document.getElementById("statRow");
     stats.textContent = "";
-    [["Sent", done, "var(--mints)", "var(--mint)"],
+    [["Saved", done, "var(--mints)", "var(--mint)"],
      ["Working", workN, "var(--ambers)", "var(--amber)"],
      ["Failed", failN, "var(--corals)", "var(--coral)"]].forEach(function (s) {
       var d = document.createElement("div"); d.className = "stat";
@@ -340,11 +417,11 @@
     document.getElementById("moreBtn").classList.toggle("hidden", busy);
     var t = document.getElementById("sendTitle"), su = document.getElementById("sendSub");
     if (busy) { t.textContent = "Sending to office…"; su.textContent = "Keep the app open until every tick is green."; }
-    else if (failN) { t.textContent = "Finished — " + failN + " problem" + (failN > 1 ? "s" : ""); su.textContent = "Failed items kept their photo. Tap Retry."; }
+    else if (failN) { t.textContent = "Finished — " + failN + " problem" + (failN > 1 ? "s" : ""); su.textContent = "Failed ones kept their photos. Tap Retry."; }
     else { t.textContent = "All done ✓"; su.textContent = done + " saved to the office sheet."; }
   }
 
-  // ---------- sending (strictly one at a time) ----------
+  // ---------- sending (one record at a time; each record = all its photos) ----------
   function send() {
     if (!queue.length || busy) return;
     show("sending");
@@ -363,19 +440,20 @@
       if (i >= items.length) { busy = false; renderTicks(); return; }
       var q = items[i++]; var id = ident();
       q.status = "sending"; q.msg = "Uploading & reading…"; renderTicks();
+      var images = q.imgs.map(function (im) { return { b64: im.b64, mime: im.mime, filename: im.name }; });
       google.script.run
         .withSuccessHandler(function (res) { finishOne(q, res); next(); })
         .withFailureHandler(function (err) {
-          q.status = "fail"; q.msg = "Connection failed — photo kept"; renderTicks(); next();
+          q.status = "fail"; q.msg = "Connection failed — photos kept"; renderTicks(); next();
         })[MODE_TXT[currentMode].method](
-          { pin: id.pin, name: id.name, site: id.site, b64: q.b64, mime: q.mime, filename: q.name });
+          { pin: id.pin, name: id.name, site: id.site, images: images });
     }
     next();
   }
   function finishOne(q, res) {
     if (!res || !res.ok) {
       q.status = "fail";
-      q.msg = (res && res.error ? res.error : "Unknown error") + " — photo kept";
+      q.msg = (res && res.error ? res.error : "Unknown error") + " — photos kept";
     } else {
       q.status = "done";
       if (currentMode === "bill") {
@@ -394,7 +472,8 @@
   }
   function backHome() {
     queue = queue.filter(function (q) { return q.status !== "done"; });
-    queue.forEach(function (q) { if (q.status !== "ready") { q.status = "ready"; q.msg = "Ready to retry"; } });
+    queue.forEach(function (q) { if (q.status !== "ready") { q.status = "ready"; q.msg = ""; } });
+    attachTo = -1;
     show("home"); renderQueue();
   }
 

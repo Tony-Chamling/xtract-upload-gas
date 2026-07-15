@@ -26,7 +26,8 @@ window.google = { script: {} };
       runner[m] = function (payload) {
         window.__sent.push({ method: m, payload: payload, t: Date.now() });
         setTimeout(function () {
-          var n = payload.filename;
+          var n = payload.filename ||
+                  (payload.images && payload.images[0] && payload.images[0].filename);
           if (window.__failPlan[n] > 0) {
             window.__failPlan[n]--;
             failCb(new Error("mock network failure"));
