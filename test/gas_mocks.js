@@ -24,6 +24,14 @@ function makeEnv() {
         setValues: vals => {
           calls.setValues++;
           for (let i = 0; i < vals.length; i++) rows[r-1+i] = vals[i].slice();
+        },
+        getValues: () => {
+          const out = [];
+          for (let i = 0; i < nr; i++) {
+            ensure(r + i, c + nc - 1);
+            out.push(rows[r-1+i].slice(c-1, c-1+nc));
+          }
+          return out;
         }
       })
     };
@@ -38,7 +46,12 @@ function makeEnv() {
     };
   }
   function folder(n) {
-    return { createFile: b => ({ getUrl: () => 'drive://' + (b.n || n) }), getId: () => 'fid-' + n };
+    return {
+      createFile: b => ({ getUrl: () => 'drive://' + (b.n || n) }),
+      createFolder: sub => folder(n + '/' + sub),
+      getUrl: () => 'drivefolder://' + n,
+      getId: () => 'fid-' + n
+    };
   }
 
   const props = {};

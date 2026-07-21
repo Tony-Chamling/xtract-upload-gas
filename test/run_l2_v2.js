@@ -76,7 +76,7 @@ t('B7 card front+back -> ONE merged row, both links, +91 written as text', () =>
   const tab = env.docs[c.CARD_SHEET_ID]._tabs['Vendor Directory'];
   eq(tab.rows.length, 2, 'header + exactly one merged row');
   ok(/^V-260714-101500$/.test(cell(tab, 1, 'Vendor ID', c.CARD_HEADERS)), 'single merged card -> unsuffixed id');
-  eq(cell(tab, 1, 'Photo Link', c.CARD_HEADERS), 'drive://front.jpg\ndrive://back.jpg', 'both sides saved');
+  eq(cell(tab, 1, 'Photo Link', c.CARD_HEADERS), 'drivefolder://Xtract Business Cards/V-260714-101500', 'one clickable folder link holding both sides');
   eq(cell(tab, 1, 'Mobile 1', c.CARD_HEADERS), "'+91 7358 098498", '+91 as text, no #ERROR!');
   eq(cell(tab, 1, 'Mobile 2', c.CARD_HEADERS), "'+91 9933 545312", '+91 as text, no #ERROR!');
   const parts = env.calls.fetch[0].payload.contents[0].parts;

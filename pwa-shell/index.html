@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Xtract Upload</title>
+<meta name="theme-color" content="#0D0F12">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Xtract Upload">
+<style>
+  :root{
+    --bg:#0D0F12; --panel:#171A20; --line:#262B33; --txt:#EDEFF2; --sub:#868D98;
+    --ink:#05271E;
+    --grad:linear-gradient(135deg,#27E7A8 0%,#12B98B 58%,#0C9E86 100%);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font-family:"Poppins","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+  #app{border:0;width:100%;height:100%;display:block;background:var(--bg)}
+  .msg{max-width:420px;margin:0 auto;padding:60px 24px;text-align:center}
+  .mark{width:64px;height:64px;border-radius:18px;background:var(--grad);color:var(--ink);
+        display:flex;align-items:center;justify-content:center;font-size:28px;margin:0 auto 18px}
+  .msg h1{font-size:20px;margin:0 0 8px}
+  .msg p{font-size:14px;color:var(--sub);line-height:1.6;margin:0 0 10px}
+  .msg code{background:var(--panel);border:1px solid var(--line);border-radius:8px;
+            padding:2px 8px;font-size:12.5px;color:var(--txt);word-break:break-all}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div id="setupMsg" class="msg hidden">
+  <div class="mark">⚡</div>
+  <h1>One step left</h1>
+  <p>Open <code>config.js</code> in this folder and paste the app's <code>/exec</code> link, then re-upload.</p>
+</div>
+<div id="offMsg" class="msg hidden">
+  <div class="mark">⚡</div>
+  <h1>No internet</h1>
+  <p>Xtract needs a connection to reach the office sheet. Reconnect and reopen the app.</p>
+</div>
+<iframe id="app" class="hidden" allow="camera"></iframe>
+<script src="config.js"></script>
+<script>
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+  (function () {
+    var configured = typeof XTRACT_APP_URL === "string" &&
+                     XTRACT_APP_URL.indexOf("https://") === 0 &&
+                     XTRACT_APP_URL.indexOf("/exec") > -1;
+    if (!configured) { document.getElementById("setupMsg").classList.remove("hidden"); return; }
+    if (!navigator.onLine) { document.getElementById("offMsg").classList.remove("hidden"); return; }
+    var f = document.getElementById("app");
+    f.src = XTRACT_APP_URL;
+    f.classList.remove("hidden");
+  })();
+</script>
+</body>
+</html>

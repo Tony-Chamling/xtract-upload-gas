@@ -1,5 +1,6 @@
 /**********************************************************************
- *  XTRACT UPLOAD v2  -  Google Apps Script backend
+ *  XTRACT UPLOAD v2.3  -  Google Apps Script backend
+ *  (v2.3 adds: "Possible duplicate" guard + "Check GSTIN"/"Check total" flags)
  *  Site staff snap bills / checklists / vendor cards -> Gemini reads
  *  them -> rows appear in your three Google Sheets.
  *
@@ -139,7 +140,11 @@ var CHECKLIST_PROMPT = [
   "- status must be exactly the word Done or Not Done — nothing else.",
   "- If task text is unclear, write your best reading followed by (unclear).",
   "- Return an array even if only one task is visible.",
-  "- Do not skip any rows."
+  "- Do not skip any rows.",
+  "- Output ONE object per task row and STOP after the last task on the form.",
+  "- NEVER repeat a word or value to fill space. If a column (e.g. Department)",
+  "  holds the same value for every row, simply put that value once in each row.",
+  "- Keep the JSON compact; do not pad or duplicate rows."
 ].join("\n");
 
 var CHECKLIST_FIELD_MAP = {
@@ -252,6 +257,7 @@ var MODES = {
     prompt: PROMPT, mergePrompt: BILL_MERGE_PROMPT, fieldKeys: Object.keys(FIELD_MAP),
     folderProp: "PHOTO_FOLDER_ID", folderName: "Xtract Invoice Photos",
     readFailMsg: "Could not read the bill - try a clearer file.",
+    dup: { cols: ["Invoice No.", "Vendor Name"], require: "Invoice No." },
     row: function (data, n, total, ctx, out) {
       var row = blankRowFor_(HEADERS);
       row[colOf_(HEADERS, "Upload ID")]   = (total > 1) ? (ctx.id + "-" + pad2_(n + 1)) : ctx.id;
@@ -269,6 +275,11 @@ var MODES = {
         row[colOf_(HEADERS, header)] = val;
         fields[header] = val;
       }
+      // Sanity flags so the office reviews the risky rows first.
+      var flags = [];
+      if (!gstinLooksValid_(fields["Vendor GSTIN"])) flags.push("GSTIN");
+      if (!fields["Total Invoice Amount"]) flags.push("total");
+      if (flags.length) row[colOf_(HEADERS, "Status")] = "Check " + flags.join(" & ");
       out.push(fields);
       return row;
     },
@@ -341,6 +352,7 @@ var MODES = {
     prompt: CARD_PROMPT, mergePrompt: CARD_MERGE_PROMPT, fieldKeys: Object.keys(CARD_FIELD_MAP),
     folderProp: "CARD_FOLDER_ID", folderName: "Xtract Business Cards",
     readFailMsg: "Could not read the card - try a clearer photo.",
+    dup: { cols: ["Company Name", "Contact Person"], require: "Company Name" },
     row: function (data, n, total, ctx, out) {
       var row = blankRowFor_(CARD_HEADERS);
       row[colOf_(CARD_HEADERS, "Vendor ID")]   = (total > 1) ? (ctx.id + "-" + pad2_(n + 1)) : ctx.id;
@@ -404,15 +416,19 @@ function processUpload_(modeKey, payload) {
           + (M.idRand ? "-" + Math.floor(Math.random() * 90 + 10) : "")
     };
     // 1) EVERY photo to Drive FIRST — even if everything after this fails, the
-    //    originals are never lost. One card's front + back are saved together.
+    //    originals are never lost. Several photos go into ONE subfolder named
+    //    after the upload, and the sheet gets that folder's SINGLE link —
+    //    Sheets only makes a cell clickable when it holds exactly one URL.
+    var baseFolder = getFolder_(M.folderProp, M.folderName);
+    var dest = (imgs.length > 1) ? baseFolder.createFolder(ctx.id) : baseFolder;
     var links = [];
     for (var k = 0; k < imgs.length; k++) {
       var mimeK  = imgs[k].mime || "image/jpeg";
       var fnameK = imgs[k].filename || (ctx.id + "-" + pad2_(k + 1) + ".jpg");
       var blobK  = Utilities.newBlob(Utilities.base64Decode(imgs[k].b64), mimeK, fnameK);
-      links.push(getFolder_(M.folderProp, M.folderName).createFile(blobK).getUrl());
+      links.push(dest.createFile(blobK).getUrl());
     }
-    ctx.photoLink = links.join("\n");
+    ctx.photoLink = (imgs.length > 1) ? dest.getUrl() : links[0];
 
     // 2) Gemini reads ALL the photos in ONE request (enforced-JSON array reply).
     //    Several photos together = the sides/pages of the SAME item, so we switch
@@ -422,11 +438,17 @@ function processUpload_(modeKey, payload) {
     for (var pj = 0; pj < imgs.length; pj++) {
       parts.push({ b64: imgs[pj].b64, mime: imgs[pj].mime || "image/jpeg" });
     }
-    var raw  = callGemini_(parts, promptToUse, arraySchema_(M.fieldKeys));
+    var g    = callGemini_(parts, promptToUse, arraySchema_(M.fieldKeys));
+    var raw  = g.text;
     var list = parseInvoices_(raw);
     if (!list || !list.length) {
-      appendRows_(M, [M.errorRow(ctx, raw)]);
-      return { ok: false, error: M.readFailMsg };
+      // Nothing usable came back. Say WHY (stop reason) so the office isn't guessing,
+      // and stamp the real reason into the row's Error cell (not the generic line).
+      var why = readFailReason_(M, g.finishReason, raw);
+      var er  = M.errorRow(ctx, raw || ("[no text returned] finishReason=" + (g.finishReason || "?")));
+      er[colOf_(M.headers, "Error")] = why;
+      appendRows_(M, [er]);
+      return { ok: false, error: why };
     }
 
     // 3) Build every row, then write them all in ONE call.
@@ -451,11 +473,59 @@ function appendRows_(M, rows) {
     var sh = ss.getSheetByName(M.tab);
     if (!sh) sh = ss.insertSheet(M.tab);
     if (sh.getLastRow() === 0) { sh.appendRow(M.headers); sh.setFrozenRows(1); }
+    markDuplicates_(M, sh, rows);
     var safe = rows.map(function (r) { return r.map(safeCell_); });
     sh.getRange(sh.getLastRow() + 1, 1, rows.length, M.headers.length).setValues(safe);
   } finally {
     lock.releaseLock();
   }
+}
+
+// If a new row's key columns (e.g. Invoice No. + Vendor) already exist in the
+// sheet - or twice in the same batch - stamp it "Possible duplicate" so the
+// office checks before paying twice. Runs inside the lock, so it is race-safe.
+function markDuplicates_(M, sh, rows) {
+  if (!M.dup) return;
+  var keyOf = function (arr) {
+    return M.dup.cols.map(function (h) {
+      return String(arr[colOf_(M.headers, h)] || "")
+        .replace(/^'/, "").toLowerCase().replace(/\s+/g, " ").trim();
+    }).join("|");
+  };
+  var seen = {};
+  if (sh.getLastRow() > 1) {
+    var existing = sh.getRange(2, 1, sh.getLastRow() - 1, M.headers.length).getValues();
+    for (var e = 0; e < existing.length; e++) seen[keyOf(existing[e])] = true;
+  }
+  var reqIdx = colOf_(M.headers, M.dup.require);
+  var stIdx  = colOf_(M.headers, "Status");
+  for (var r = 0; r < rows.length; r++) {
+    if (rows[r][stIdx] === "ERROR") continue;          // error rows are not records
+    var key = keyOf(rows[r]);
+    if (String(rows[r][reqIdx] || "").trim()) {        // no key field -> can't judge
+      if (seen[key]) rows[r][stIdx] = "Possible duplicate";
+      seen[key] = true;
+    }
+  }
+}
+
+// GSTIN checksum - same algorithm as the vendor-quotation-analyzer oracle
+// (2-digit state + PAN + entity + Z + check char; check char is a mod-36
+// checksum over the first 14). Empty is fine; a non-empty GSTIN that fails
+// the pattern or the checksum was misread or mistyped.
+var GSTIN_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+var GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
+function gstinLooksValid_(raw) {
+  var g = String(raw || "").toUpperCase().replace(/\s+/g, "");
+  if (!g) return true;
+  if (g.length !== 15 || !GSTIN_RE.test(g)) return false;
+  var factor = 2, total = 0;
+  for (var i = 13; i >= 0; i--) {
+    var add = factor * GSTIN_CHARS.indexOf(g.charAt(i));
+    factor = (factor === 2) ? 1 : 2;
+    total += Math.floor(add / 36) + (add % 36);
+  }
+  return GSTIN_CHARS.charAt((36 - (total % 36)) % 36) === g.charAt(14);
 }
 
 function blankRowFor_(headers) {
@@ -476,7 +546,7 @@ function callGemini_(parts, prompt, schema) {
     contents: [{ parts: contentParts }],
     generationConfig: {
       temperature: 0,
-      maxOutputTokens: 8192,                    // room for many bills from one PDF
+      maxOutputTokens: 16384,                   // room for many bills / a long checklist
       thinkingConfig: { thinkingBudget: 0 },    // straight to the answer
       responseMimeType: "application/json",     // Gemini must reply pure JSON
       responseSchema: schema                    // ...matching this exact shape
@@ -492,9 +562,17 @@ function callGemini_(parts, prompt, schema) {
     if (code === 200) {
       var out = JSON.parse(resp.getContentText());
       var cands = out.candidates || [];
-      if (!cands.length) return "";
-      var parts = (cands[0].content && cands[0].content.parts) || [];
-      return parts.map(function (p) { return p.text || ""; }).join("");
+      if (!cands.length) {
+        // No candidate at all = Google blocked the prompt/image itself.
+        var pf = (out.promptFeedback && out.promptFeedback.blockReason) || "NO_CANDIDATES";
+        return { text: "", finishReason: pf };
+      }
+      var cand   = cands[0];
+      var cparts = (cand.content && cand.content.parts) || [];
+      var text   = cparts.map(function (p) { return p.text || ""; }).join("");
+      // finishReason tells us MAX_TOKENS / SAFETY / RECITATION / STOP so callers
+      // can explain a bad read instead of showing a blank "unreadable" message.
+      return { text: text, finishReason: cand.finishReason || "" };
     }
     if ((code === 503 || code === 429) && i < waits.length) {
       Utilities.sleep(waits[i] * 1000);
@@ -502,7 +580,22 @@ function callGemini_(parts, prompt, schema) {
     }
     throw new Error("Gemini HTTP " + code + ": " + resp.getContentText().slice(0, 300));
   }
-  return "";
+  return { text: "", finishReason: "NO_RESPONSE" };
+}
+
+// Turn a Gemini stop-reason into a plain-English message the office can act on.
+function readFailReason_(M, reason, raw) {
+  if (/^\s*\[\s*\]\s*$/.test(String(raw || "")))
+    return "Nothing found in this photo — check you picked the right button (Bill / Checklist / Card).";
+  if (reason === "MAX_TOKENS")
+    return "The photo was too long or dense to read in one go — send ONE page at a time, or a clearer, straighter photo.";
+  if (reason === "SAFETY" || reason === "PROHIBITED_CONTENT" || reason === "BLOCKLIST" || reason === "IMAGE_SAFETY")
+    return "Google blocked this image. Try a different or clearer photo.";
+  if (reason === "RECITATION")
+    return "The AI stopped (recitation guard). Please try again.";
+  if (!reason || reason === "NO_CANDIDATES" || reason === "NO_RESPONSE")
+    return M.readFailMsg + " (the AI sent no reply — try again).";
+  return M.readFailMsg + " (AI stopped early: " + reason + ").";
 }
 
 
@@ -529,10 +622,38 @@ function parseInvoices_(txt) {
         var clean = arr.filter(function (o) { return o && typeof o === "object"; });
         if (clean.length) return clean;
       }
-    } catch (e) { /* fall through to single-object */ }
+    } catch (e) { /* fall through to salvage */ }
   }
+  // Salvage: if the array was cut off (MAX_TOKENS), recover every COMPLETE
+  // {...} object we did receive, so a long read still returns partial rows.
+  var objs = salvageObjects_(s);
+  if (objs.length) return objs;
   var one = parseJson_(s);
   return one ? [one] : null;
+}
+
+// Scan text for complete top-level {...} objects (brace-balanced, string-aware)
+// and JSON.parse each. Ignores an unterminated final object from truncation.
+function salvageObjects_(s) {
+  var out = [], depth = 0, start = -1, inStr = false, esc = false;
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charAt(i);
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') { inStr = true; }
+    else if (c === "{") { if (depth === 0) start = i; depth++; }
+    else if (c === "}") {
+      if (depth > 0 && --depth === 0 && start >= 0) {
+        try { out.push(JSON.parse(s.slice(start, i + 1))); } catch (e) {}
+        start = -1;
+      }
+    }
+  }
+  return out;
 }
 
 function pad2_(n) {

@@ -1,6 +1,7 @@
 'use strict';
 const { makeEnv, loadGas, geminiOK, gemini503, cell } = require('./gas_mocks');
 const V2 = process.argv.includes('--v2');
+const V3 = process.argv.includes('--v3');
 let pass = 0, fail = 0;
 function t(name, fn) {
   try { fn(); pass++; console.log('PASS', name); }
@@ -140,6 +141,10 @@ t('A10 card -> Vendor Directory row, New - review, return shape', () => {
 /* ---------- SECTION B (--v2 only): v2 mechanics, added in Task 2 ---------- */
 if (V2) require('./run_l2_v2')({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H, PAY, BILL });
 
+/* ---------- SECTION C (--v3): duplicate guard + sanity flags, v2.3 ---------- */
+if (V3) require('./run_l2_v3')({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H, CDH, PAY, BILL });
+
 console.log('----------------------------------------');
-console.log('PASS ' + pass + '  FAIL ' + fail + (V2 ? '  (A+B)' : '  (A only)'));
+console.log('PASS ' + pass + '  FAIL ' + fail +
+  '  (A' + (V2 ? '+B' : '') + (V3 ? '+C' : '') + ')');
 process.exitCode = fail ? 1 : 0;
