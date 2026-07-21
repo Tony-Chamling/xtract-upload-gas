@@ -59,13 +59,20 @@ function makeEnv() {
     console,
     SpreadsheetApp: { openById: id => (docs[id] = docs[id] || makeDoc()) },
     UrlFetchApp: { fetch: (url, o) => {
-      calls.fetch.push({ url, opts: o, payload: JSON.parse(o.payload) });
+      // v2.4: OCR-rescue calls send multipart strings / no payload at all,
+      // so parse JSON when it IS JSON and keep the raw string otherwise.
+      let payload = null;
+      if (o && o.payload !== undefined) {
+        try { payload = JSON.parse(o.payload); } catch (e) { payload = o.payload; }
+      }
+      calls.fetch.push({ url, opts: o, payload });
       if (!fetchQueue.length) throw new Error('mock: fetchQueue empty');
       return fetchQueue.shift();
     } },
+    ScriptApp: { getOAuthToken: () => 'mock-token' },
     Utilities: {
       base64Decode: s => s,
-      newBlob: (d, m, n) => ({ d, m, n }),
+      newBlob: (d, m, n) => ({ d, m, n, getBytes: () => d }),
       sleep: () => {},
       formatDate: (d, tz, fmt) => fmt === 'yyMMdd-HHmmss' ? '260714-101500'
         : fmt === 'dd/MM/yyyy HH:mm' ? '14/07/2026 10:15'
@@ -98,6 +105,11 @@ function loadGas(env) {
 const geminiOK = arr => ({ getResponseCode: () => 200, getContentText: () =>
   JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(arr) }] } }] }) });
 const gemini503 = () => ({ getResponseCode: () => 503, getContentText: () => 'busy' });
+// Gemini answered 200 but STOPPED itself (finishReason, empty text) — v2.4.
+const geminiStop = reason => ({ getResponseCode: () => 200, getContentText: () =>
+  JSON.stringify({ candidates: [{ finishReason: reason, content: { parts: [] } }] }) });
+// Bare HTTP response for the Drive OCR REST calls — v2.4.
+const http = (code, body) => ({ getResponseCode: () => code, getContentText: () => body });
 const cell = (tab, rowIdx, header, headers) => tab.rows[rowIdx][headers.indexOf(header)];
 
-module.exports = { makeEnv, loadGas, geminiOK, gemini503, cell };
+module.exports = { makeEnv, loadGas, geminiOK, gemini503, geminiStop, http, cell };

@@ -1,7 +1,8 @@
 'use strict';
-const { makeEnv, loadGas, geminiOK, gemini503, cell } = require('./gas_mocks');
+const { makeEnv, loadGas, geminiOK, gemini503, geminiStop, http, cell } = require('./gas_mocks');
 const V2 = process.argv.includes('--v2');
 const V3 = process.argv.includes('--v3');
+const V4 = process.argv.includes('--v4');
 let pass = 0, fail = 0;
 function t(name, fn) {
   try { fn(); pass++; console.log('PASS', name); }
@@ -144,7 +145,10 @@ if (V2) require('./run_l2_v2')({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H,
 /* ---------- SECTION C (--v3): duplicate guard + sanity flags, v2.3 ---------- */
 if (V3) require('./run_l2_v3')({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H, CDH, PAY, BILL });
 
+/* ---------- SECTION D (--v4): recitation retry + OCR rescue, v2.4 ---------- */
+if (V4) require('./run_l2_v4')({ t, eq, ok, makeEnv, loadGas, geminiOK, geminiStop, http, cell, H, PAY, BILL });
+
 console.log('----------------------------------------');
 console.log('PASS ' + pass + '  FAIL ' + fail +
-  '  (A' + (V2 ? '+B' : '') + (V3 ? '+C' : '') + ')');
+  '  (A' + (V2 ? '+B' : '') + (V3 ? '+C' : '') + (V4 ? '+D' : '') + ')');
 process.exitCode = fail ? 1 : 0;

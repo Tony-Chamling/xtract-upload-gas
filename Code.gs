@@ -1,6 +1,9 @@
 /**********************************************************************
- *  XTRACT UPLOAD v2.3  -  Google Apps Script backend
- *  (v2.3 adds: "Possible duplicate" guard + "Check GSTIN"/"Check total" flags)
+ *  XTRACT UPLOAD v2.4  -  Google Apps Script backend
+ *  (v2.4 adds: auto-retry when the AI stops itself ("recitation guard"),
+ *   plus an OCR rescue lane - Drive OCRs the saved photo to text and the
+ *   AI reads the text - so staff almost never see a manual Retry.)
+ *  (v2.3 added: "Possible duplicate" guard + "Check GSTIN"/"Check total" flags)
  *  Site staff snap bills / checklists / vendor cards -> Gemini reads
  *  them -> rows appear in your three Google Sheets.
  *
@@ -438,9 +441,26 @@ function processUpload_(modeKey, payload) {
     for (var pj = 0; pj < imgs.length; pj++) {
       parts.push({ b64: imgs[pj].b64, mime: imgs[pj].mime || "image/jpeg" });
     }
-    var g    = callGemini_(parts, promptToUse, arraySchema_(M.fieldKeys));
-    var raw  = g.text;
-    var list = parseInvoices_(raw);
+    // v2.4: the AI sometimes stops itself mid-reply ("recitation guard" - it
+    // thinks it is copying a document it has seen before; printed forms trigger
+    // this at random). That is bad luck, not a bad photo, so we quietly retry
+    // up to 3 times with a rising temperature. Staff never see these retries.
+    var TEMPS = [0, 0.4, 0.8];
+    var g = null, raw = "", list = null;
+    for (var at = 0; at < TEMPS.length; at++) {
+      g    = callGemini_(parts, promptToUse, arraySchema_(M.fieldKeys), TEMPS[at]);
+      raw  = g.text;
+      list = parseInvoices_(raw);
+      if (list && list.length) break;
+      if (g.finishReason !== "RECITATION") break;   // only the random stop is worth retrying
+    }
+    // Still nothing? OCR rescue: Drive converts the photo to text (Google's own
+    // free OCR) and the AI reads the TEXT - no image in the request means the
+    // recitation guard and image blocks cannot fire. Best-effort; never throws.
+    if (!list || !list.length) {
+      var rescued = tryOcrRescue_(M, imgs, promptToUse);
+      if (rescued) { list = rescued.list; raw = rescued.raw; }
+    }
     if (!list || !list.length) {
       // Nothing usable came back. Say WHY (stop reason) so the office isn't guessing,
       // and stamp the real reason into the row's Error cell (not the generic line).
@@ -535,7 +555,9 @@ function blankRowFor_(headers) {
 }
 
 // ---------------------  the single Gemini caller  ---------------------
-function callGemini_(parts, prompt, schema) {
+// temp: sampling temperature. 0 = precise first try; retries pass a higher
+// value because a fresh dice-roll is what breaks a recitation-guard stop.
+function callGemini_(parts, prompt, schema, temp) {
   var url = "https://generativelanguage.googleapis.com/v1beta/models/"
           + GEMINI_MODEL + ":generateContent?key=" + GEMINI_API_KEY;
   var contentParts = [{ text: prompt }];
@@ -545,7 +567,7 @@ function callGemini_(parts, prompt, schema) {
   var body = {
     contents: [{ parts: contentParts }],
     generationConfig: {
-      temperature: 0,
+      temperature: temp || 0,
       maxOutputTokens: 16384,                   // room for many bills / a long checklist
       thinkingConfig: { thinkingBudget: 0 },    // straight to the answer
       responseMimeType: "application/json",     // Gemini must reply pure JSON
@@ -583,6 +605,69 @@ function callGemini_(parts, prompt, schema) {
   return { text: "", finishReason: "NO_RESPONSE" };
 }
 
+// ------------------  v2.4 OCR rescue lane  ------------------
+// When the photo itself won't read (recitation stops, image blocks), we OCR
+// the photo with Google Drive's own free OCR (image/PDF -> temp Google Doc ->
+// plain text -> Doc deleted) and ask Gemini to pull the same JSON fields out
+// of the TEXT. Plain Drive REST calls with the script's own token - no new
+// services to enable, no new permissions, so no re-auth surprise.
+function tryOcrRescue_(M, imgs, promptToUse) {
+  try {
+    var texts = [];
+    for (var i = 0; i < imgs.length; i++) {
+      var t = driveOcrText_(imgs[i].b64, imgs[i].mime || "image/jpeg");
+      if (t) texts.push((imgs.length > 1 ? "--- Photo " + (i + 1) + " ---\n" : "") + t);
+    }
+    var joined = texts.join("\n").trim();
+    if (!joined) return null;
+    var textPrompt = promptToUse
+      + "\n\nNOTE: there is no photo this time. Below is OCR TEXT extracted from"
+      + " the photo(s). Read the same fields from this text (it may contain OCR"
+      + " mistakes - fix obvious ones like 0/O or 1/l):\n\n" + joined;
+    var g = callGemini_([], textPrompt, arraySchema_(M.fieldKeys), 0.2);
+    var list = parseInvoices_(g.text);
+    if (!list || !list.length) return null;
+    for (var n = 0; n < list.length; n++) list[n]._src = "ocr";  // shows in AI Raw so the office knows
+    return { list: list, raw: g.text };
+  } catch (e) {
+    return null;      // rescue is best-effort - the normal error path still runs
+  }
+}
+
+// One image/PDF in, plain OCR text out (empty string when OCR fails).
+// The multipart body is built as BYTES (header text + raw photo bytes + tail),
+// the standard UrlFetchApp multipart pattern - no base64 tricks in transit.
+function driveOcrText_(b64, mime) {
+  var token = ScriptApp.getOAuthToken();
+  var boundary = "xtractocr" + Date.now();
+  var head = "--" + boundary + "\r\n"
+    + "Content-Type: application/json; charset=UTF-8\r\n\r\n"
+    + JSON.stringify({ name: "xtract-ocr-temp", mimeType: "application/vnd.google-apps.document" }) + "\r\n"
+    + "--" + boundary + "\r\n"
+    + "Content-Type: " + mime + "\r\n\r\n";
+  var tail = "\r\n--" + boundary + "--";
+  var payload = Utilities.newBlob(head).getBytes()
+    .concat(Utilities.base64Decode(b64), Utilities.newBlob(tail).getBytes());
+  var up = UrlFetchApp.fetch(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&ocrLanguage=en",
+    { method: "post", contentType: "multipart/related; boundary=" + boundary,
+      payload: payload, headers: { Authorization: "Bearer " + token }, muteHttpExceptions: true });
+  if (up.getResponseCode() < 200 || up.getResponseCode() >= 300) return "";
+  var id = JSON.parse(up.getContentText()).id;
+  var text = "";
+  try {
+    var ex = UrlFetchApp.fetch(
+      "https://www.googleapis.com/drive/v3/files/" + id + "/export?mimeType=text/plain",
+      { headers: { Authorization: "Bearer " + token }, muteHttpExceptions: true });
+    if (ex.getResponseCode() === 200) text = ex.getContentText();
+  } finally {
+    // Always sweep up the temp Doc, even when the export failed.
+    UrlFetchApp.fetch("https://www.googleapis.com/drive/v3/files/" + id,
+      { method: "delete", headers: { Authorization: "Bearer " + token }, muteHttpExceptions: true });
+  }
+  return String(text || "").trim();
+}
+
 // Turn a Gemini stop-reason into a plain-English message the office can act on.
 function readFailReason_(M, reason, raw) {
   if (/^\s*\[\s*\]\s*$/.test(String(raw || "")))
@@ -592,7 +677,8 @@ function readFailReason_(M, reason, raw) {
   if (reason === "SAFETY" || reason === "PROHIBITED_CONTENT" || reason === "BLOCKLIST" || reason === "IMAGE_SAFETY")
     return "Google blocked this image. Try a different or clearer photo.";
   if (reason === "RECITATION")
-    return "The AI stopped (recitation guard). Please try again.";
+    return "The AI kept stopping itself (recitation guard) even after 3 automatic "
+         + "retries and an OCR rescue - send a clearer, straighter photo, or one page at a time.";
   if (!reason || reason === "NO_CANDIDATES" || reason === "NO_RESPONSE")
     return M.readFailMsg + " (the AI sent no reply — try again).";
   return M.readFailMsg + " (AI stopped early: " + reason + ").";

@@ -3,7 +3,7 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<!-- Xtract Upload v2.2 — STOCK Mining design language + installable shell -->
+<!-- Xtract Upload v2.4 — STOCK Mining design language + installable shell + 2-at-a-time sending -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0D0F12">
 <meta name="mobile-web-app-capable" content="yes">
@@ -455,7 +455,7 @@
     else { t.textContent = "All done ✓"; su.textContent = done + " saved to the office sheet."; }
   }
 
-  // ---------- sending (one record at a time; each record = all its photos) ----------
+  // ---------- sending (2 records at a time — faster; each record = all its photos) ----------
   function send() {
     if (!queue.length || busy) return;
     show("sending");
@@ -464,25 +464,30 @@
   function retryFailed() {
     resend(queue.filter(function (q) { return q.status === "fail"; }));
   }
+  var CONCURRENCY = 2;   // the server locks the sheet, so parallel sends stay safe
   function resend(items) {
     if (busy || !items.length) return;
     busy = true;
     items.forEach(function (q) { q.status = "ready"; q.msg = "Waiting…"; });
     renderTicks();
-    var i = 0;
-    function next() {
-      if (i >= items.length) { busy = false; renderTicks(); return; }
-      var q = items[i++]; var id = ident();
+    var i = 0, inFlight = 0;
+    function pump() {
+      while (inFlight < CONCURRENCY && i < items.length) launch(items[i++]);
+      if (!inFlight && i >= items.length) { busy = false; renderTicks(); }
+    }
+    function launch(q) {
+      inFlight++;
+      var id = ident();
       q.status = "sending"; q.msg = "Uploading & reading…"; renderTicks();
       var images = q.imgs.map(function (im) { return { b64: im.b64, mime: im.mime, filename: im.name }; });
       google.script.run
-        .withSuccessHandler(function (res) { finishOne(q, res); next(); })
+        .withSuccessHandler(function (res) { inFlight--; finishOne(q, res); pump(); })
         .withFailureHandler(function (err) {
-          q.status = "fail"; q.msg = "Connection failed — photos kept"; renderTicks(); next();
+          inFlight--; q.status = "fail"; q.msg = "Connection failed — photos kept"; renderTicks(); pump();
         })[MODE_TXT[currentMode].method](
           { pin: id.pin, name: id.name, site: id.site, images: images });
     }
-    next();
+    pump();
   }
   function finishOne(q, res) {
     if (!res || !res.ok) {

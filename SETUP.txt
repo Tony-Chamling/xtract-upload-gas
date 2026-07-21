@@ -72,6 +72,24 @@ then Deploy -> Manage deployments -> edit (pencil) -> Version: New
 -> Deploy. No new permission questions will be asked.
 
 ------------------------------------------------------------------
+UPDATING TO v2.4  (recitation auto-retry + OCR rescue + faster send)
+------------------------------------------------------------------
+1. Paste BOTH files fully again (Code.gs and Index).
+2. Deploy -> Manage deployments -> edit (pencil) -> Version: New -> Deploy.
+   The /exec link stays the same. No new permissions are needed
+   (the OCR rescue reuses the Drive permission you already granted).
+3. What changed:
+   * "The AI stopped (recitation guard)" is now handled AUTOMATICALLY -
+     the server retries up to 3 times, then OCRs the saved photo and
+     lets the AI read the text. Staff only see an error if ALL of
+     that failed. Rows rescued by OCR show "_src":"ocr" in AI Raw.
+   * The phone now sends 2 items at a time - a 10-bill batch takes
+     roughly half the time.
+   * Desktop launchers: fill your /exec link into the top of
+     "Start Xtract Upload.bat" (right-click -> Edit), and double-click
+     "Make Desktop Icon.bat" once to get an "Xtract Upload" desktop icon.
+
+------------------------------------------------------------------
 IF SOMETHING LOOKS WRONG (easy debugging)
 ------------------------------------------------------------------
 * A row says "ERROR" -> read the "Error" column; it says why.

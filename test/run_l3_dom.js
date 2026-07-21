@@ -87,6 +87,15 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
     'q=' + win.queue.length);
   t('Bill send button reads "Send 2 bills"', /Send 2 bills/.test($('sendBtn').textContent), $('sendBtn').textContent);
 
+  // v2.4: parallel sender — BOTH records go out and BOTH finish (2 calls, all ticks green)
+  win.__sent = [];
+  win.send(); await delay(160);
+  t('parallel send fires one call per bill', win.__sent.length === 2, 'calls=' + win.__sent.length);
+  t('both bills finish done and sending unlocks',
+    win.queue.every(q => q.status === 'done') && win.busy === false,
+    win.queue.map(q => q.status).join(','));
+  t('title shows "All done" after parallel batch', /All done/.test($('sendTitle').textContent), $('sendTitle').textContent);
+
   // pageLabel (pure)
   t('pageLabel card front/back/side',
     win.pageLabel({ side: 'Back / side' }, 0) === 'front' &&
