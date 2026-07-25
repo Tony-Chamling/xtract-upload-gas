@@ -27,8 +27,15 @@ What is **committed** in both files is a placeholder
 (`PASTE-YOUR-GEMINI-KEY-HERE`, `PASTE-YOUR-EXEC-URL-HERE`). What is **on disk** is the
 real value. That is the design: the secret lives on Tony's PC and never in git.
 
-Verified 2026-07-25 with `git log -S "AIzaSy" --all` — **a key has never been committed.
-Keep it that way.**
+Verified 2026-07-25 — **a key has never been committed. Keep it that way.** To re-check:
+
+```bash
+git log -G "AIza[A-Za-z0-9_-]{30,}" --all --oneline
+```
+
+Blank output = clean. (It's `-G` with a *pattern*, not `-S` with a literal, on purpose:
+a literal key prefix written here would match this very file and the check would flag
+itself forever. This pattern only matches a real key.)
 
 - ⛔ Never run `git add -A`, `git add .`, or `git commit -a` here.
 - ✅ Commit by naming files: `git add Index.html test/ package.json`
