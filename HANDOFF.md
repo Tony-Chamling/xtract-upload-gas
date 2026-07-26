@@ -16,16 +16,36 @@ app → Gemini reads it → a row lands in a Google Sheet. Three modes in one ap
 
 ---
 
-## ☠ Two files are deliberately dirty — never `git add -A` in this repo
+## ☠ One file is deliberately dirty — never `git add -A` in this repo
 
 ```
- M Code.gs               ← holds the LIVE Gemini API key
  M pwa-shell/config.js   ← holds the LIVE /exec URL
 ```
 
-What is **committed** in both files is a placeholder
-(`PASTE-YOUR-GEMINI-KEY-HERE`, `PASTE-YOUR-EXEC-URL-HERE`). What is **on disk** is the
-real value. That is the design: the secret lives on Tony's PC and never in git.
+What is **committed** there is a placeholder (`PASTE-YOUR-EXEC-URL-HERE`); what is **on
+disk** is the real URL. The secret lives on Tony's PC and never in git.
+
+### ⚠ The Gemini key moved — this changed on 2026-07-26, don't trust older notes
+
+`Code.gs` used to be the second dirty file, holding the live key on disk over a committed
+placeholder. **It no longer does.** Tony removed it, and the live key now exists in **one
+place only: the Apps Script editor**, typed straight into the deployed web app. Local
+`Code.gs` is clean and matches the commit — line 30 reads `PASTE-YOUR-GEMINI-KEY-HERE`.
+
+Better (nothing on disk to leak) but it creates a **new trap that will silently kill the
+app**:
+
+> Pasting local `Code.gs` into the editor **overwrites line 30 with the placeholder** and
+> the key is gone. Every read then fails with "Could not read…" on perfectly good photos,
+> and nothing else looks wrong.
+
+So the deploy sequence is now **paste `Code.gs` → retype the key into line 30 → save**.
+Never paste and deploy in one motion. There is no copy of the key on the PC to fall back
+on — if the editor's copy is lost, mint a new one at aistudio.google.com.
+
+The permanent fix is still Script Properties (`PropertiesService.getScriptProperties()`),
+which removes the retyping step entirely. Offered 2026-07-26, not taken up yet — it's a
+code change plus a redeploy, so it needs Tony's go-ahead, not a drive-by edit.
 
 Verified 2026-07-25 — **a key has never been committed. Keep it that way.** To re-check:
 
@@ -39,26 +59,26 @@ itself forever. This pattern only matches a real key.)
 
 - ⛔ Never run `git add -A`, `git add .`, or `git commit -a` here.
 - ✅ Commit by naming files: `git add Index.html test/ package.json`
-- If `Code.gs` logic genuinely changed and must be committed, revert the key line to the
-  placeholder first, commit, then paste the real key back. Ask Tony — don't do it silently.
-- Permanent fix, if it ever gets committed by accident: move the key to Apps Script
-  **Script Properties** (`PropertiesService.getScriptProperties()`) so the file carries no
-  secret. That's a code change + redeploy, so it needs Tony's go-ahead, not a drive-by edit.
+- `Code.gs` is now safe to commit directly — it carries no secret (see above). Still scan
+  the staged diff first: `git diff --cached | rg "AIza[A-Za-z0-9_-]{30,}"` should be blank.
 
 `CREW_PIN` (currently a 4-digit default) is in the committed part of `Code.gs`. It's a
 speed bump for site staff, not real security — don't treat it as one.
 
 ---
 
-## ⚠ Deployment state — v2.4 is live, v2.5 is NOT
+## ⚠ Deployment state — UNVERIFIED as of 2026-07-26, check it yourself
 
-2026-07-25: Tony pasted the editor's `Code.gs` and `Index.html` back into a session and
-both matched commit `6d7e3ae` exactly (23 functions each, same v2.4 markers). **v2.4 is
-what the `/exec` link serves.** The older "v2.4 is committed but NOT deployed" warning
-that used to sit here was stale — it had outlived the deploy by days and was actively
-misleading. Don't trust a claim in this section without re-running the check below.
+**Committed and pushed:** v2.5 (flagged-row warning) and v2.6 (one photo link per upload)
+both landed in `f0ad803`, and `origin/main` matches. That part is certain.
 
-**v2.5 (the flagged-row warning, see below) is on disk only — not committed, not deployed.**
+**Live:** unknown. Tony said "done" and confirmed the key is in the web app, which implies
+a deploy — but that was never verified with the Ctrl+U check, and this section has gone
+stale twice before by recording an assumption as fact. **Treat the live version as unknown
+until you run the check below.** Previous confirmed state was v2.4 (commit `6d7e3ae`,
+verified 2026-07-25).
+
+Don't trust a claim in this section without re-running the check.
 
 ### How to check what is actually live (don't guess, and don't trust this file)
 
@@ -73,9 +93,12 @@ Updating the live app is **not** just saving in the editor:
 
 1. Re-paste **BOTH** `Code.gs` **and** `Index.html` — pasting only one leaves a
    mismatched pair and the symptoms are confusing.
-2. **Deploy → Manage deployments → edit → Version: New version → Deploy.**
+2. **Retype the Gemini key into line 30** — pasting `Code.gs` just overwrote it with
+   `PASTE-YOUR-GEMINI-KEY-HERE`. Skip this and every read fails on good photos. See the
+   key section at the top; this step is new as of 2026-07-26.
+3. **Deploy → Manage deployments → edit → Version: New version → Deploy.**
    Skipping this means the `/exec` URL keeps serving the OLD code no matter what you saved.
-3. If the new code touches a **new OAuth scope**, the deployed app **hangs on load**
+4. If the new code touches a **new OAuth scope**, the deployed app **hangs on load**
    until the owner re-authorises it. Open the `/exec` URL yourself once and grant access.
    (Same trap bit the website's GAS backend — it looks like a broken app, it isn't.)
    **Checked 2026-07-25: neither v2.4 nor v2.5 needs a new scope.** The OCR rescue lane
@@ -94,7 +117,7 @@ breakage looks intermittent and per-phone rather than obvious.
 
 ---
 
-## v2.5 (on disk, not yet committed or deployed) — flagged rows now reach the phone
+## v2.5 (committed in `f0ad803`) — flagged rows now reach the phone
 
 **The bug:** the v2.3 duplicate guard and the GSTIN/total sanity flags only ever reached
 the *sheet*. `markDuplicates_` stamped `"Possible duplicate"` into `rows`, then bill's
@@ -125,7 +148,7 @@ checks on the amber path).
 
 ---
 
-## v2.6 (on disk, not committed or deployed) — one photo link per upload, not per row
+## v2.6 (committed in `f0ad803`) — one photo link per upload, not per row
 
 Every row of a multi-line upload used to carry the **same** photo link — 20 line items
 meant the same URL in 20 cells. Now only the **first** line item gets it; the rest are
