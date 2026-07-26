@@ -19,7 +19,7 @@ Three things that matter before you touch anything:
   **Deploy a NEW version**. Saving alone changes nothing on the live link.
 
 ## Commands (these exist — don't invent others)
-- `npm test` → 35/35 logic checks
+- `npm test` → 37/37 logic checks
 - `npm run test:frontend` → 23/23 DOM checks (jsdom)
 - No build step, no lint step.
 

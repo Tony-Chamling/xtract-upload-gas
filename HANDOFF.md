@@ -171,18 +171,51 @@ dominated by Gemini plus `markDuplicates_`'s full-history read. See the note bel
 Tests: `npm test` 35/35 (A6 renamed and inverted — it used to *pin* the shared link;
 A9 gained the same assertion for checklist). `npm run test:frontend` 23/23, untouched.
 
-### Known perf issue, not yet fixed — read before "optimising the engine"
+### Why "the common engine is slow" — and why splitting it is the wrong fix
 
-`markDuplicates_` ([Code.gs:524](Code.gs)) reads **every historical row × every column**
-(`getRange(2, 1, lastRow-1, headers.length)`) on every upload, **inside the script lock**.
-It gets slower forever, and because `LockService.getScriptLock()` is script-*wide*, a Bill
-upload's scan blocks a **Checklist** write even though they are different spreadsheets.
+Recurring request: give each of the three sheets its own script. **Don't.** Nothing
+expensive is shared between the modes — each request already touches only its own sheet —
+so a split buys ~0 seconds while costing three deployments, three `/exec` URLs and three
+key rotations. Fixed in v2.7 below instead.
 
-That is the whole of the "the common engine is slow" symptom. **Splitting into three
-scripts is the wrong fix** — nothing expensive is shared between the modes, and it would
-cost three deployments, three `/exec` URLs and three key rotations. The fix is to narrow
-the scan (key columns only, last ~800 rows) so the lock is held ~0.3s instead of seconds.
-Not done yet — needs Tony's go-ahead.
+The one real shared cost was `LockService.getScriptLock()`, which is script-*wide*: a Bill
+upload's duplicate scan blocked a **Checklist** write even though they are different
+spreadsheets. The checklist sheet has no `dup:` config of its own, so it was queueing
+behind work it never asked for.
+
+**The immovable ~60%** is the Gemini call, 4–9s. Apps Script has no background jobs, so
+there is no way to return to the phone before it finishes. Photo shrinking is already done
+client-side (1600px / q0.72 in `Index.html`), `thinkingBudget` is already 0, all photos go
+in ONE request, and the write is already a single batched `setValues`. Those levers are
+pulled — don't "discover" them again.
+
+Still open if it ever needs to be faster: append via the Sheets REST API instead of
+`openById` + `setValues` (~1s), and `CONCURRENCY` 2→4 in `Index.html` (2× on batches, but
+only on a paid Gemini tier — free tier is ~10 req/min). Both were offered and not taken up.
+
+---
+
+## v2.7 (on disk, not committed or deployed) — duplicate scan reads key columns only
+
+`markDuplicates_` read **every historical row × every column** on every upload, inside the
+lock. At 3,000 bills × 18 columns that is 54,000 cells pulled to check one invoice number,
+and it grew forever.
+
+Now it reads only the span covering the mode's key columns — **bills 2 of 18 columns, cards
+5 of 20** (Company Name..Contact Person are not adjacent, so it is a span, not two reads).
+
+**Full history is still scanned, so nothing stops being detected.** An earlier plan to also
+cap the scan at the last ~800 rows was dropped precisely because it *would* have lost
+coverage — a bill duplicated from a year ago would stop being flagged. Column-narrowing is
+a free ~9× on bills with no such trade-off. Don't reintroduce the row cap without deciding
+that losing old-duplicate detection is acceptable; that is a product call, not a tuning knob.
+
+`keyOf` gained an `offset` argument because the slice no longer starts at column 1 — pass
+`lo` for rows read from the sheet, `0` for newly built rows.
+
+Tests: 37/37 (C11/C12 new). They pin the *width and start column of the read*, not just the
+answer, because C5/C9 pass either way — a silent revert to reading every column is invisible
+to them. Verified by mutation: restoring the old `getRange` makes exactly C11 and C12 fail.
 
 ---
 

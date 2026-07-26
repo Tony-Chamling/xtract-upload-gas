@@ -518,22 +518,32 @@ function appendRows_(M, rows) {
 // office checks before paying twice. Runs inside the lock, so it is race-safe.
 function markDuplicates_(M, sh, rows) {
   if (!M.dup) return;
-  var keyOf = function (arr) {
+  // keyOf reads from a slice that may start partway across the sheet, so it takes
+  // the slice's own starting column and subtracts it. offset 0 = a full-width row.
+  var keyOf = function (arr, offset) {
     return M.dup.cols.map(function (h) {
-      return String(arr[colOf_(M.headers, h)] || "")
+      return String(arr[colOf_(M.headers, h) - offset] || "")
         .replace(/^'/, "").toLowerCase().replace(/\s+/g, " ").trim();
     }).join("|");
   };
+  // Only the key columns are needed to build the key, so read just the span that
+  // covers them instead of every column: bills read 2 of 18, cards 5 of 20. This
+  // used to pull the whole sheet on EVERY upload, inside the lock - and because
+  // the lock is script-wide, a slow bill scan stalled checklist and card writes
+  // too. Full history is still scanned, so nothing stops being detected.
+  var keyIdx = M.dup.cols.map(function (h) { return colOf_(M.headers, h); });
+  var lo = Math.min.apply(null, keyIdx);
+  var hi = Math.max.apply(null, keyIdx);
   var seen = {};
   if (sh.getLastRow() > 1) {
-    var existing = sh.getRange(2, 1, sh.getLastRow() - 1, M.headers.length).getValues();
-    for (var e = 0; e < existing.length; e++) seen[keyOf(existing[e])] = true;
+    var existing = sh.getRange(2, lo + 1, sh.getLastRow() - 1, hi - lo + 1).getValues();
+    for (var e = 0; e < existing.length; e++) seen[keyOf(existing[e], lo)] = true;
   }
   var reqIdx = colOf_(M.headers, M.dup.require);
   var stIdx  = colOf_(M.headers, "Status");
   for (var r = 0; r < rows.length; r++) {
     if (rows[r][stIdx] === "ERROR") continue;          // error rows are not records
-    var key = keyOf(rows[r]);
+    var key = keyOf(rows[r], 0);                       // new rows are full-width
     if (String(rows[r][reqIdx] || "").trim()) {        // no key field -> can't judge
       if (seen[key]) rows[r][stIdx] = "Possible duplicate";
       seen[key] = true;

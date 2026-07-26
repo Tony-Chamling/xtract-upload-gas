@@ -95,6 +95,41 @@ t('C9 card captured twice -> Vendor Directory row 2 "Possible duplicate"', () =>
   eq(r2.warn, 'Possible duplicate', 'the phone is told on the repeat');
 });
 
+// C11/C12 pin the v2.7 narrowing. C5/C9 above prove duplicates are still CAUGHT;
+// these prove the scan stayed cheap, which is the whole point of the change and is
+// otherwise invisible - a silent revert to reading every column passes C5 and C9.
+t('C11 bill duplicate scan reads only the 2 key columns, not all 18', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(geminiOK([BILL]));
+  env.fetchQueue.push(geminiOK([BILL]));
+  c.processInvoice(PAY);
+  env.calls.reads.length = 0;                             // ignore the first upload
+  c.processInvoice(PAY);
+  eq(env.calls.reads.length, 1, 'exactly one history read per upload');
+  const rd = env.calls.reads[0];
+  eq(rd.nc, 2, 'width = Invoice No. + Vendor Name only, got ' + rd.nc + ' of ' + H.length);
+  eq(rd.c, H.indexOf('Invoice No.') + 1, 'starts at the first key column');
+  eq(rd.r, 2, 'skips the header row');
+});
+
+t('C12 card scan narrows to the key span and still spots the repeat', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(geminiOK([CARD]));
+  env.fetchQueue.push(geminiOK([CARD]));
+  c.processCard(PAY);
+  env.calls.reads.length = 0;
+  c.processCard(PAY);
+  const rd = env.calls.reads[0];
+  // Company Name .. Contact Person are NOT adjacent, so the span is wider than 2 -
+  // but it must still be a strict subset of the sheet, and cover both key columns.
+  const lo = CDH.indexOf('Company Name'), hi = CDH.indexOf('Contact Person');
+  eq(rd.c, lo + 1, 'starts at Company Name');
+  eq(rd.nc, hi - lo + 1, 'spans exactly Company Name..Contact Person');
+  ok(rd.nc < CDH.length, 'narrower than the full sheet (' + rd.nc + ' of ' + CDH.length + ')');
+  eq(cell(env.docs[c.CARD_SHEET_ID]._tabs['Vendor Directory'], 2, 'Status', CDH),
+     'Possible duplicate', 'narrowing did not break detection');
+});
+
 t('C10 gstinLooksValid_ agrees with the oracle on all its selftest values', () => {
   const c = loadGas(makeEnv());
   ['27AAPFU0939F1ZV', '29AAGCB7383J1Z4', '24AAACC1206D1ZM'].forEach(function (g) {

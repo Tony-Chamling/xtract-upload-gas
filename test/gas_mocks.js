@@ -3,7 +3,9 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 
 function makeEnv() {
-  const calls = { fetch: [], setValue: 0, setValues: 0, appendRow: 0 };
+  // reads records every getRange(...).getValues() as {r,c,nr,nc} so a test can pin
+  // HOW MUCH of the sheet was pulled, not just that the answer came out right.
+  const calls = { fetch: [], setValue: 0, setValues: 0, appendRow: 0, reads: [] };
   const lock = { acquired: 0, released: 0, nextTryLock: true };
   const docs = {};            // sheetId -> {getSheetByName, insertSheet, _tabs}
   const fetchQueue = [];      // responses popped by UrlFetchApp.fetch
@@ -26,6 +28,7 @@ function makeEnv() {
           for (let i = 0; i < vals.length; i++) rows[r-1+i] = vals[i].slice();
         },
         getValues: () => {
+          calls.reads.push({ r, c, nr, nc });
           const out = [];
           for (let i = 0; i < nr; i++) {
             ensure(r + i, c + nc - 1);
