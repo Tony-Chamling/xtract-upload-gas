@@ -96,6 +96,34 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
     win.queue.map(q => q.status).join(','));
   t('title shows "All done" after parallel batch', /All done/.test($('sendTitle').textContent), $('sendTitle').textContent);
 
+  // A saved-but-FLAGGED row ("Possible duplicate" / "Check GSTIN") must reach the
+  // PHONE, not just the sheet - the site person is the only one who can re-shoot
+  // the bill or stop a double-send. It is still SAVED, so it stays status "done".
+  win.backHome();
+  win.attachTo = -1; win.addFiles([pdf('dup.pdf')]); await delay(60);
+  Object.defineProperty(win.google.script, 'run', { configurable: true, get: function () {
+    let ok; const r = { withSuccessHandler: c => { ok = c; return r; }, withFailureHandler: () => r };
+    ['processInvoice', 'processChecklist', 'processCard'].forEach(function (m) {
+      r[m] = function () {
+        setTimeout(() => ok({ ok: true, id: 'X-9', count: 1, status: 'Possible duplicate',
+                              warn: 'Possible duplicate', fields: { 'Vendor Name': 'Tata Steel' } }), 10);
+      };
+    });
+    return r;
+  }});
+  win.send(); await delay(140);
+  const fItem = win.document.querySelector('#tickList .item');
+  const fTick = win.document.querySelector('#tickList .tick');
+  t('flagged row is amber and NOT green, but still counts as saved',
+    win.queue[0].status === 'done' && fItem.classList.contains('warn') &&
+    fTick.classList.contains('warn') && !fTick.classList.contains('done'),
+    win.queue[0].status + ' | ' + fItem.className + ' | ' + fTick.className);
+  t('flagged tick shows "!" and the warning leads the result line',
+    fTick.textContent === '!' && /^⚠ Possible duplicate/.test(win.queue[0].msg),
+    fTick.textContent + ' | ' + win.queue[0].msg);
+  t('title tells the person a row needs checking',
+    /needs? a check/.test($('sendTitle').textContent), $('sendTitle').textContent);
+
   // pageLabel (pure)
   t('pageLabel card front/back/side',
     win.pageLabel({ side: 'Back / side' }, 0) === 'front' &&

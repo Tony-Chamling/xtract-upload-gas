@@ -33,8 +33,11 @@ t('C3 empty total -> "Check total"', () => {
 t('C4 both wrong -> "Check GSTIN & total"', () => {
   const env = makeEnv(); const c = loadGas(env);
   env.fetchQueue.push(geminiOK([Object.assign({}, BILL, { gstin: 'BADGSTIN', total: '' })]));
-  c.processInvoice(PAY);
+  const r = c.processInvoice(PAY);
   eq(cell(env.docs[c.SHEET_ID]._tabs['Uploads'], 1, 'Status', H), 'Check GSTIN & total');
+  // The phone must hear it too - the site person can still re-shoot the bill.
+  eq(r.warn, 'Check GSTIN & total', 'flag reaches the phone');
+  eq(r.status, 'Check GSTIN & total', 'status is the real one, not the hardcoded default');
 });
 
 t('C5 same invoice+vendor sent again -> new row "Possible duplicate", old row untouched', () => {
@@ -44,6 +47,7 @@ t('C5 same invoice+vendor sent again -> new row "Possible duplicate", old row un
   c.processInvoice(PAY);
   const r2 = c.processInvoice(PAY);                       // spacing/case must not evade
   eq(r2.ok, true, 'phone still gets ok:true');
+  eq(r2.warn, 'Possible duplicate', 'and the phone is TOLD it was a duplicate');
   const tab = env.docs[c.SHEET_ID]._tabs['Uploads'];
   eq(cell(tab, 1, 'Status', H), 'Read - review', 'first row untouched');
   eq(cell(tab, 2, 'Status', H), 'Possible duplicate');
@@ -82,11 +86,13 @@ t('C9 card captured twice -> Vendor Directory row 2 "Possible duplicate"', () =>
   const env = makeEnv(); const c = loadGas(env);
   env.fetchQueue.push(geminiOK([CARD]));
   env.fetchQueue.push(geminiOK([CARD]));
-  c.processCard(PAY);
-  c.processCard(PAY);
+  const r1 = c.processCard(PAY);
+  const r2 = c.processCard(PAY);
   const tab = env.docs[c.CARD_SHEET_ID]._tabs['Vendor Directory'];
   eq(cell(tab, 1, 'Status', CDH), 'New - review');
   eq(cell(tab, 2, 'Status', CDH), 'Possible duplicate');
+  eq(r1.warn, '', 'first card is clean');
+  eq(r2.warn, 'Possible duplicate', 'the phone is told on the repeat');
 });
 
 t('C10 gstinLooksValid_ agrees with the oracle on all its selftest values', () => {

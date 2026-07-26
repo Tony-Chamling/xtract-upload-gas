@@ -3,7 +3,7 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<!-- Xtract Upload v2.4 — STOCK Mining design language + installable shell + 2-at-a-time sending -->
+<!-- Xtract Upload v2.5 — STOCK Mining design language + installable shell + 2-at-a-time sending + flagged rows warn the phone -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0D0F12">
 <meta name="mobile-web-app-capable" content="yes">
@@ -69,6 +69,7 @@
   .item:nth-child(3){animation-delay:.1s}
   .item:nth-child(4){animation-delay:.15s}
   .item.fail{background:var(--corals);border-color:rgba(251,91,114,.55)}
+  .item.warn{background:var(--ambers);border-color:rgba(239,159,39,.55)}
   .thumb{width:48px;height:48px;border-radius:12px;background:var(--panel2);
          display:flex;align-items:center;justify-content:center;font-size:20px;
          flex:none;overflow:hidden}
@@ -88,6 +89,7 @@
   .tick.ready{background:var(--panel2);color:var(--sub);border:1px solid var(--line)}
   .tick.sending{background:var(--amber)}
   .tick.done{background:var(--mint)}
+  .tick.warn{background:var(--amber)}
   .tick.fail{background:var(--coral)}
   .retryOne{flex:none;border:1px solid rgba(251,91,114,.55);background:var(--corals);color:#ffd2d9;
             border-radius:999px;padding:8px 14px;font-size:12.5px;font-weight:700;cursor:pointer;
@@ -411,16 +413,20 @@
     var list = document.getElementById("tickList");
     list.textContent = "";
     queue.forEach(function (q, i) {
+      // Saved-but-flagged ("Possible duplicate" / "Check GSTIN") is still SAVED,
+      // so it stays status "done" - it just wears amber and a "!" so the person
+      // holding the phone can act while the bill is still in front of them.
+      var flagged = (q.status === "done" && q.warn);
       var it = document.createElement("div");
-      it.className = "item" + (q.status === "fail" ? " fail" : "");
-      var tk = document.createElement("div"); tk.className = "tick " + q.status;
+      it.className = "item" + (q.status === "fail" ? " fail" : flagged ? " warn" : "");
+      var tk = document.createElement("div"); tk.className = "tick " + (flagged ? "warn" : q.status);
       if (q.status === "sending") { var sp = document.createElement("span"); sp.className = "spin"; tk.appendChild(sp); }
-      else tk.textContent = q.status === "done" ? "✓" : q.status === "fail" ? "✕" : "…";
+      else tk.textContent = flagged ? "!" : q.status === "done" ? "✓" : q.status === "fail" ? "✕" : "…";
       var meta = document.createElement("div"); meta.className = "meta";
       var nm = document.createElement("div"); nm.className = "nm";
       nm.textContent = T.item + " " + (i + 1) + " · " + q.imgs.length + " photo" + (q.imgs.length > 1 ? "s" : "");
       var st = document.createElement("div");
-      st.className = "st " + (q.status === "done" ? "done" : q.status === "sending" ? "work" : "");
+      st.className = "st " + (flagged ? "work" : q.status === "done" ? "done" : q.status === "sending" ? "work" : "");
       st.textContent = q.msg;
       meta.appendChild(nm); meta.appendChild(st);
       it.appendChild(tk); it.appendChild(meta);
@@ -431,8 +437,10 @@
       }
       list.appendChild(it);
     });
-    var done = 0, failN = 0, workN = 0;
-    queue.forEach(function (q) { if (q.status === "done") done++;
+    // warnN counts saved-but-flagged rows; they are also counted in done, because
+    // they DID save - the amber is a "check this", not a failure.
+    var done = 0, failN = 0, workN = 0, warnN = 0;
+    queue.forEach(function (q) { if (q.status === "done") { done++; if (q.warn) warnN++; }
       else if (q.status === "fail") failN++; else workN++; });
     var stats = document.getElementById("statRow");
     stats.textContent = "";
@@ -452,6 +460,10 @@
     var t = document.getElementById("sendTitle"), su = document.getElementById("sendSub");
     if (busy) { t.textContent = "Sending to office…"; su.textContent = "Keep the app open until every tick is green."; }
     else if (failN) { t.textContent = "Finished — " + failN + " problem" + (failN > 1 ? "s" : ""); su.textContent = "Failed ones kept their photos. Tap Retry."; }
+    else if (warnN) {
+      t.textContent = "Saved — " + warnN + " need" + (warnN > 1 ? "" : "s") + " a check";
+      su.textContent = "All saved to the sheet. Read the amber lines before you leave the site.";
+    }
     else { t.textContent = "All done ✓"; su.textContent = done + " saved to the office sheet."; }
   }
 
@@ -468,7 +480,7 @@
   function resend(items) {
     if (busy || !items.length) return;
     busy = true;
-    items.forEach(function (q) { q.status = "ready"; q.msg = "Waiting…"; });
+    items.forEach(function (q) { q.status = "ready"; q.msg = "Waiting…"; q.warn = ""; });
     renderTicks();
     var i = 0, inFlight = 0;
     function pump() {
@@ -492,9 +504,11 @@
   function finishOne(q, res) {
     if (!res || !res.ok) {
       q.status = "fail";
+      q.warn = "";
       q.msg = (res && res.error ? res.error : "Unknown error") + " — photos kept";
     } else {
       q.status = "done";
+      q.warn = res.warn || "";
       if (currentMode === "bill") {
         var f = res.fields || {};
         q.msg = (res.count > 1 ? res.count + " bills · " : "") +
@@ -506,6 +520,8 @@
         q.msg = (res.first && res.first.company ? res.first.company : "Saved") +
                 (res.count > 1 ? " +" + (res.count - 1) + " more" : "");
       }
+      // Lead with the warning - it is the part that needs a decision.
+      if (q.warn) q.msg = "⚠ " + q.warn + " — " + q.msg;
     }
     renderTicks();
   }

@@ -1,6 +1,9 @@
 /**********************************************************************
- *  XTRACT UPLOAD v2.4  -  Google Apps Script backend
- *  (v2.4 adds: auto-retry when the AI stops itself ("recitation guard"),
+ *  XTRACT UPLOAD v2.5  -  Google Apps Script backend
+ *  (v2.5 adds: the "Possible duplicate" / "Check GSTIN" flags now reach the
+ *   PHONE as an amber tick, not just the sheet - the site person is the only
+ *   one who can re-shoot a bill or stop a double-send.)
+ *  (v2.4 added: auto-retry when the AI stops itself ("recitation guard"),
  *   plus an OCR rescue lane - Drive OCRs the saved photo to text and the
  *   AI reads the text - so staff almost never see a manual Retry.)
  *  (v2.3 added: "Possible duplicate" guard + "Check GSTIN"/"Check total" flags)
@@ -268,7 +271,10 @@ var MODES = {
       row[colOf_(HEADERS, "Uploaded By")] = ctx.by;
       row[colOf_(HEADERS, "Site")]        = ctx.site;
       row[colOf_(HEADERS, "Status")]      = "Read - review";
-      row[colOf_(HEADERS, "Photo Link")]  = ctx.photoLink;
+      // Link on the FIRST line item only - the rest of an upload's rows stay blank.
+      // Same photo repeated down 20 cells made the sheet heavy and unreadable; the
+      // rows are still tied together by their shared Upload ID prefix.
+      row[colOf_(HEADERS, "Photo Link")]  = (n === 0) ? ctx.photoLink : "";
       row[colOf_(HEADERS, "AI Raw")]      = JSON.stringify(data).slice(0, 5000);
       var fields = {};
       for (var key in FIELD_MAP) {
@@ -298,8 +304,9 @@ var MODES = {
       row[colOf_(HEADERS, "Error")]       = "AI did not return readable data.";
       return row;
     },
-    result: function (list, out, ctx) {
-      return { ok: true, id: ctx.id, status: "Read - review",
+    result: function (list, out, ctx, rows) {
+      var warn = warnFrom_(rows, HEADERS);
+      return { ok: true, id: ctx.id, status: warn || "Read - review", warn: warn,
                count: list.length, fields: out[0] };
     }
   },
@@ -317,7 +324,8 @@ var MODES = {
       row[colOf_(CHECKLIST_HEADERS, "Date")]                = ctx.dateStr;
       row[colOf_(CHECKLIST_HEADERS, "Submitted At")]        = ctx.when;
       row[colOf_(CHECKLIST_HEADERS, "Process Coordinator")] = ctx.by;
-      row[colOf_(CHECKLIST_HEADERS, "Photo Link")]          = ctx.photoLink;
+      // First line item only - see the note in bill.row. Rows share the Log ID prefix.
+      row[colOf_(CHECKLIST_HEADERS, "Photo Link")]          = (n === 0) ? ctx.photoLink : "";
       row[colOf_(CHECKLIST_HEADERS, "AI Raw")]              = JSON.stringify(data).slice(0, 500);
       for (var key in CHECKLIST_FIELD_MAP) {
         var val = (data[key] == null) ? "" : String(data[key]).trim();
@@ -362,7 +370,8 @@ var MODES = {
       row[colOf_(CARD_HEADERS, "Captured At")] = ctx.when;
       row[colOf_(CARD_HEADERS, "Captured By")] = ctx.by;
       row[colOf_(CARD_HEADERS, "Status")]      = "New - review";
-      row[colOf_(CARD_HEADERS, "Photo Link")]  = ctx.photoLink;
+      // First line item only - see the note in bill.row. Rows share the Vendor ID prefix.
+      row[colOf_(CARD_HEADERS, "Photo Link")]  = (n === 0) ? ctx.photoLink : "";
       row[colOf_(CARD_HEADERS, "AI Raw")]      = JSON.stringify(data).slice(0, 500);
       for (var key in CARD_FIELD_MAP) {
         var val = (data[key] == null) ? "" : String(data[key]).trim();
@@ -383,8 +392,9 @@ var MODES = {
       row[colOf_(CARD_HEADERS, "Error")]       = "AI did not return readable data.";
       return row;
     },
-    result: function (list, out, ctx) {
+    result: function (list, out, ctx, rows) {
       return { ok: true, id: ctx.id, count: list.length,
+               warn: warnFrom_(rows, CARD_HEADERS),
                first: { company: out[0].company, person: out[0].person } };
     }
   }
@@ -475,7 +485,9 @@ function processUpload_(modeKey, payload) {
     var rows = [], out = [];
     for (var n = 0; n < list.length; n++) rows.push(M.row(list[n], n, list.length, ctx, out));
     appendRows_(M, rows);
-    return M.result(list, out, ctx);
+    // rows now carries whatever Status the sheet actually received - appendRows_
+    // stamps "Possible duplicate" in there - so hand it to result() as well.
+    return M.result(list, out, ctx, rows);
 
   } catch (err) {
     return { ok: false, error: String(err) };   // never crash silently
@@ -552,6 +564,23 @@ function blankRowFor_(headers) {
   var r = [];
   for (var i = 0; i < headers.length; i++) r.push("");
   return r;
+}
+
+// Collect the warning Statuses the sheet actually received ("Possible duplicate",
+// "Check GSTIN & total") so the PHONE can show them. The person holding the phone
+// is the only one who can re-shoot a bad GSTIN or stop a double-send - the office
+// sees the flag hours later. Returns "" when every row read cleanly.
+var PLAIN_STATUS = { "Read - review": 1, "New - review": 1, "ERROR": 1, "": 1 };
+function warnFrom_(rows, headers) {
+  if (!rows || !rows.length) return "";
+  var at = colOf_(headers, "Status"), seen = {}, out = [];
+  for (var r = 0; r < rows.length; r++) {
+    var s = String(rows[r][at] == null ? "" : rows[r][at]).trim();
+    if (PLAIN_STATUS[s] || seen[s]) continue;
+    seen[s] = true;
+    out.push(s);
+  }
+  return out.join(" · ");
 }
 
 // ---------------------  the single Gemini caller  ---------------------

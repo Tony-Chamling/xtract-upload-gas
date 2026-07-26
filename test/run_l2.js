@@ -62,9 +62,10 @@ t('A5 one bill -> one data row, exact cells, return shape', () => {
   env.fetchQueue.push(geminiOK([BILL]));
   const r = c.processInvoice(PAY);
   eq(r.ok, true); eq(r.count, 1); eq(r.status, 'Read - review');
+  eq(r.warn, '', 'a clean bill carries no warning');
   ok(/^X-260714-101500-\d{2}$/.test(r.id), 'id format, got ' + r.id);
   eq(JSON.stringify(Object.keys(r).sort()),
-     JSON.stringify(['count','fields','id','ok','status']), 'return keys');
+     JSON.stringify(['count','fields','id','ok','status','warn']), 'return keys');
   const tab = env.docs[c.SHEET_ID]._tabs['Uploads'];
   eq(tab.rows.length, 2, 'header + 1 data row');
   eq(tab.rows[0].length, 18); eq(tab.rows[1].length, 18);
@@ -76,7 +77,7 @@ t('A5 one bill -> one data row, exact cells, return shape', () => {
   eq(cell(tab, 1, 'Vendor PAN', H), '');                    // pan empty stays empty
 });
 
-t('A6 two bills in one PDF -> 2 rows, -01/-02, shared link', () => {
+t('A6 two bills in one PDF -> 2 rows, -01/-02, link on the FIRST row only', () => {
   const env = makeEnv(); const c = loadGas(env);
   env.fetchQueue.push(geminiOK([BILL, Object.assign({}, BILL, { invoice_no: 'INV-10', total: '250' })]));
   const r = c.processInvoice(PAY);
@@ -85,7 +86,8 @@ t('A6 two bills in one PDF -> 2 rows, -01/-02, shared link', () => {
   eq(tab.rows.length, 3);
   ok(/-01$/.test(cell(tab, 1, 'Upload ID', H)), 'row1 -01');
   ok(/-02$/.test(cell(tab, 2, 'Upload ID', H)), 'row2 -02');
-  eq(cell(tab, 1, 'Photo Link', H), cell(tab, 2, 'Photo Link', H), 'shared link');
+  eq(cell(tab, 1, 'Photo Link', H), 'drive://b.jpg', 'link on line item 1');
+  eq(cell(tab, 2, 'Photo Link', H), '', 'line item 2 left blank');
   eq(cell(tab, 2, 'Total Invoice Amount', H), '250.00');
 });
 
@@ -124,6 +126,8 @@ t('A9 checklist -> rows CL-...-01/-02, done counts, return shape', () => {
   ok(/^CL-260714-101500-01$/.test(cell(tab, 1, 'Log ID', CLH)), 'log id, got ' + cell(tab, 1, 'Log ID', CLH));
   eq(cell(tab, 1, 'Status', CLH), 'Done');
   eq(cell(tab, 2, 'Status', CLH), 'Not Done');
+  ok(cell(tab, 1, 'Photo Link', CLH), 'link on line item 1');
+  eq(cell(tab, 2, 'Photo Link', CLH), '', 'line item 2 left blank');
 });
 
 t('A10 card -> Vendor Directory row, New - review, return shape', () => {
