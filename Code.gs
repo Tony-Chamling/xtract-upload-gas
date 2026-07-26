@@ -1,5 +1,12 @@
 /**********************************************************************
- *  XTRACT UPLOAD v2.5  -  Google Apps Script backend
+ *  XTRACT UPLOAD v2.8  -  Google Apps Script backend
+ *  (v2.8 adds: Upload works in checklist mode too - frontend only, no server
+ *   change; several selected files still become one request EACH.)
+ *  (v2.7 adds: the duplicate scan reads only the key columns instead of every
+ *   column of every row - bills 2 of 18, cards 5 of 20, full history still
+ *   scanned. It ran inside the script-wide lock, so it stalled ALL modes.)
+ *  (v2.6 adds: the photo link is written on the FIRST line item of an upload
+ *   only - it used to repeat down every row and made the sheets heavy.)
  *  (v2.5 adds: the "Possible duplicate" / "Check GSTIN" flags now reach the
  *   PHONE as an amber tick, not just the sheet - the site person is the only
  *   one who can re-shoot a bill or stop a double-send.)

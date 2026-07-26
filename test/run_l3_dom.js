@@ -124,6 +124,26 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
   t('title tells the person a row needs checking',
     /needs? a check/.test($('sendTitle').textContent), $('sendTitle').textContent);
 
+  // v2.8: Upload is available in EVERY mode. Checklist used to hide it, so pin all
+  // three - a regression here is invisible (the button just quietly isn't there).
+  win.backHome(); win.setMode('checklist');
+  t('Upload button is visible in checklist mode',
+    $('uploadBtn').style.display === 'flex', 'display=' + $('uploadBtn').style.display);
+  t('checklist hint warns against one multi-page PDF',
+    /one page per sheet/i.test($('cardHint').textContent), $('cardHint').textContent);
+  win.setMode('bill');
+  t('Upload button still visible in bill mode', $('uploadBtn').style.display === 'flex');
+  win.setMode('card');
+  t('Upload button still visible in card mode', $('uploadBtn').style.display === 'flex');
+
+  // A checklist file still becomes its own upload, so several pages are several
+  // requests - that is what keeps a dense checklist under the token cap.
+  win.backHome(); win.setMode('checklist');
+  win.attachTo = -1; win.addFiles([pdf('p1.pdf'), pdf('p2.pdf')]); await delay(80);
+  t('two checklist files = two separate uploads, not one merged request',
+    win.queue.length === 2 && win.queue[0].imgs.length === 1 && win.queue[1].imgs.length === 1,
+    'q=' + win.queue.length);
+
   // pageLabel (pure)
   t('pageLabel card front/back/side',
     win.pageLabel({ side: 'Back / side' }, 0) === 'front' &&
