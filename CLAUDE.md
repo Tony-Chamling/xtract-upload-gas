@@ -13,8 +13,9 @@ Three things that matter before you touch anything:
   `Code.gs` into the editor wipes the live key**; retype it before deploying, or
   every read fails on good photos.
 - ⚠ **Check what is live before debugging a live symptom.** Open the `/exec` URL,
-  Ctrl+U, read line 6 — that HTML comment carries the version. v2.5 + v2.6 are
-  committed (`f0ad803`); **whether they are deployed is unverified** — check, don't assume.
+  Ctrl+U, read line 6 — that HTML comment carries the version. **v2.8 is live and
+  confirmed working (2026-07-26)**; bump that marker in `Index.html` whenever you
+  change either file, or this check silently rots.
 - Deploying = re-paste **BOTH** `Code.gs` and `Index.html`, retype the key, then
   **Deploy a NEW version**. Saving alone changes nothing on the live link.
 

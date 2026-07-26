@@ -67,18 +67,19 @@ speed bump for site staff, not real security — don't treat it as one.
 
 ---
 
-## ⚠ Deployment state — UNVERIFIED as of 2026-07-26, check it yourself
+## Deployment state — v2.8 live and working, 2026-07-26
 
-**Committed and pushed:** v2.5 (flagged-row warning) and v2.6 (one photo link per upload)
-both landed in `f0ad803`, and `origin/main` matches. That part is certain.
+**Committed and pushed:** everything below, up to `0938039`. `origin/main` matches, and the
+only dirty file is `pwa-shell/config.js` (by design — see above).
 
-**Live:** unknown. Tony said "done" and confirmed the key is in the web app, which implies
-a deploy — but that was never verified with the Ctrl+U check, and this section has gone
-stale twice before by recording an assumption as fact. **Treat the live version as unknown
-until you run the check below.** Previous confirmed state was v2.4 (commit `6d7e3ae`,
-verified 2026-07-25).
+**Live:** v2.8, confirmed working by Tony on 2026-07-26 after the deploy — a real upload
+went through end to end. That covers v2.5 (amber flagged rows on the phone), v2.6 (photo
+link on the first line item only), v2.7 (narrowed duplicate scan) and v2.8 (Upload button
+in checklist mode). Previous confirmed state was v2.4 (`6d7e3ae`, 2026-07-25).
 
-Don't trust a claim in this section without re-running the check.
+Don't trust a claim in this section without re-running the check below — it has gone stale
+twice by recording an assumption as fact, which is why the wording above says what was
+actually observed rather than what was expected to happen.
 
 ### How to check what is actually live (don't guess, and don't trust this file)
 
@@ -195,7 +196,7 @@ only on a paid Gemini tier — free tier is ~10 req/min). Both were offered and 
 
 ---
 
-## v2.8 (on disk, not committed or deployed) — Upload works in checklist mode
+## v2.8 (`0938039`, live) — Upload works in checklist mode
 
 Checklist mode was camera-only: `setMode` hid `uploadBtn` for that one mode, on the
 assumption the coordinator always photographs the paper sheet at EOD. Scans and
@@ -224,7 +225,7 @@ change either file, bump both.
 
 ---
 
-## v2.7 (on disk, not committed or deployed) — duplicate scan reads key columns only
+## v2.7 (`a0e7749`, live) — duplicate scan reads key columns only
 
 `markDuplicates_` read **every historical row × every column** on every upload, inside the
 lock. At 3,000 bills × 18 columns that is 54,000 cells pulled to check one invoice number,
