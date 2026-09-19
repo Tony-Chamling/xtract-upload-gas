@@ -274,6 +274,15 @@ rising temperatures for bills. 14/14 deliberate code breaks caught by the suite.
 day proves those. **Deploy proof:** after the v2.9 steps, send one real bill; its AI Raw
 has NO `_model` tag (3.6 read it) — unless 3.6's quota is already out that day.
 
+**Veteran: signed off WITH CONDITIONS (2026-09-19).** Ledger F-J — the 429 body shape
+(`PerDay`) and the 20/day number came from OUR probes (urllib from this PC), not from
+UrlFetchApp inside Apps Script; F-E — 63/63 runs in mocked Apps Script. Conditions:
+(1) the one-real-bill check above; (2) on the first day 3.6's allowance runs out, confirm
+the next bill lands with `"_model":"gemini-2.5-flash"` in AI Raw — not an ERROR row, not
+41 s of waiting; (3) treat "20/day" as a hypothesis until seen live for 2–3 days (the live
+key's project may differ from the bench key's). The 5-bills × 2-runs benchmark is small —
+no ledger precedent either way; re-bench on more bills if 3.6 disappoints in real use.
+
 ---
 
 ## v2.9 (built 2026-09-18, NOT deployed) — vendor contact fields + header guard
