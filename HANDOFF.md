@@ -235,6 +235,11 @@ buttons" + "unknown mode ignored" in). 5/5 deliberate breaks caught.
 saved the photo") was **refused**: on the phone "photos kept" means kept ON THE PHONE for
 Retry — "Connection failed — photos kept" (nothing reached the server) and "Failed ones kept
 their photos. Tap Retry." prove the meaning. Only an OLD page can reach the stub anyway.
+**Veteran: signed off WITH CONDITIONS (ledger F-B — don't stack two unproven changes).**
+Deploy v3.1 only AFTER v3.0 is proven live: Tony pastes a real bill's row whose AI Raw has
+NO `_model` tag (3.6 read it — possible only after the daily reset, since the bench used
+that day's 3.6 allowance). Then deploy v3.1: Ctrl+U line 6 = v3.1, and one more real bill,
+pasted, as ONE observation.
 
 ---
 
