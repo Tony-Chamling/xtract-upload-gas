@@ -78,8 +78,10 @@ but "3.6 not available to this key" (404) looks identical. **Next check:** the f
 after the 1:30 pm reset should have NO `_model` tag. If every bill stays tagged, 3.6 is not
 serving — look there first.
 
-**Pushed:** up to `c834537` (v2.8). **Local only, not pushed:** v2.9 (`b64e2e4`) and v3.0
-(`e8b4b34` … and later) — pushing waits for Tony's yes (a test file names two real vendors).
+**Pushed 2026-09-19** (Tony's yes): v2.9 + v3.0 to the PRIVATE repo, checked via the GitHub
+API — `main` matched local, and GitHub's `config.js` still holds only the placeholder.
+`test/run_l2_v5.js` names two real vendors (K. B. N. Enterprise, MS Paul Enterprise).
+Before trusting "pushed", run `git status -sb` — it shows `[ahead N]` if not.
 The only file that stays dirty on purpose is `pwa-shell/config.js` (see above).
 
 **Previous live state:** v2.8, confirmed working by Tony on 2026-07-26 — a real upload went
