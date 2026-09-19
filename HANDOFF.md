@@ -67,20 +67,27 @@ speed bump for site staff, not real security — don't treat it as one.
 
 ---
 
-## Deployment state — v2.8 live; v3.0 (includes v2.9) built, not deployed (2026-09-19)
+## Deployment state — v3.0 LIVE (includes v2.9), deployed by Tony 2026-09-19
 
-**v3.0 needs a SHEET change before the deploy** (it carries v2.9) — see the v2.9 section:
-insert 5 columns at L:P in the live Uploads tab first. Deploying first is safe since the
-header guard refuses bill uploads with a plain message, nothing scrambled, but no bill
-lands until the columns are in.
+**Observed by Tony 2026-09-19:** Ctrl+U line 6 on the live link says **v3.0**; the 5 sheet
+columns are in (L:P); one real test bill landed under the right headers with
+`"_model":"gemini-2.5-flash"` in AI Raw — the backup read it, through real Apps Script.
+**Still unproven:** that 3.6 itself answers the LIVE key. The tag doesn't say why the
+backup served: most likely the bench had used that day's 3.6 allowance (same project),
+but "3.6 not available to this key" (404) looks identical. **Next check:** the first bill
+after the 1:30 pm reset should have NO `_model` tag. If every bill stays tagged, 3.6 is not
+serving — look there first.
 
-**Pushed:** up to `c834537` (v2.8). **Local only, not pushed:** v2.9 (`b64e2e4`) and v3.0.
+**Pushed:** up to `c834537` (v2.8). **Local only, not pushed:** v2.9 (`b64e2e4`) and v3.0
+(`e8b4b34` … and later) — pushing waits for Tony's yes (a test file names two real vendors).
 The only file that stays dirty on purpose is `pwa-shell/config.js` (see above).
 
-**Live:** v2.8, confirmed working by Tony on 2026-07-26 after the deploy — a real upload
-went through end to end. That covers v2.5 (amber flagged rows on the phone), v2.6 (photo
-link on the first line item only), v2.7 (narrowed duplicate scan) and v2.8 (Upload button
-in checklist mode). Previous confirmed state was v2.4 (`6d7e3ae`, 2026-07-25).
+**Previous live state:** v2.8, confirmed working by Tony on 2026-07-26 — a real upload went
+through end to end (covers v2.5 amber flags, v2.6 photo link on first line item, v2.7
+narrowed duplicate scan, v2.8 Upload button in checklist mode). Before that, v2.4
+(`6d7e3ae`, 2026-07-25). **Rolling back:** go to v2.9 (`b64e2e4`) — it fits the sheet as
+it is now (5 columns at L:P). NOT to v2.8: it has no header guard and writes by position,
+so Bank Name would land under Vendor MSME ID with no error.
 
 Don't trust a claim in this section without re-running the check below — it has gone stale
 twice by recording an assumption as fact, which is why the wording above says what was
@@ -201,7 +208,7 @@ only on a paid Gemini tier — free tier is ~10 req/min). Both were offered and 
 
 ---
 
-## v3.0 (built 2026-09-19, NOT deployed) — bills on Gemini 3.6 + backup model + vendor run-on guard
+## v3.0 (LIVE 2026-09-19) — bills on Gemini 3.6 + backup model + vendor run-on guard
 
 **What — BILL mode only:** `BILL_AI` = `gemini-3.6-flash` with `gemini-2.5-flash` as
 backup, temperature 1.0 on EVERY try (was 0 → 0.4 → 0.8). **Checklist and card modes are
@@ -277,15 +284,16 @@ has NO `_model` tag (3.6 read it) — unless 3.6's quota is already out that day
 **Veteran: signed off WITH CONDITIONS (2026-09-19).** Ledger F-J — the 429 body shape
 (`PerDay`) and the 20/day number came from OUR probes (urllib from this PC), not from
 UrlFetchApp inside Apps Script; F-E — 63/63 runs in mocked Apps Script. Conditions:
-(1) the one-real-bill check above; (2) on the first day 3.6's allowance runs out, confirm
-the next bill lands with `"_model":"gemini-2.5-flash"` in AI Raw — not an ERROR row, not
-41 s of waiting; (3) treat "20/day" as a hypothesis until seen live for 2–3 days (the live
-key's project may differ from the bench key's). The 5-bills × 2-runs benchmark is small —
+(1) the one-real-bill check above — **OPEN**: the 2026-09-19 test bill was read by the
+backup, so a 3.6 read on the live key is still unseen; (2) when 3.6's allowance runs out,
+the next bill lands with `"_model":"gemini-2.5-flash"` in AI Raw — not an ERROR row —
+**SEEN 2026-09-19** (Tony's test bill; cause of the switch not visible); (3) treat "20/day"
+as a hypothesis until seen live for 2–3 days — **OPEN**. The 5-bills × 2-runs benchmark is small —
 no ledger precedent either way; re-bench on more bills if 3.6 disappoints in real use.
 
 ---
 
-## v2.9 (built 2026-09-18, NOT deployed) — vendor contact fields + header guard
+## v2.9 (built 2026-09-18; went live inside v3.0 on 2026-09-19) — vendor contact fields + header guard
 
 **What:** bill mode asks Gemini for 5 more SELLER fields — `msme_id` (Udyam / old Udyog
 Aadhaar no.), `phone_1`, `phone_2`, `email`, `address` — written to 5 new columns

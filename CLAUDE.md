@@ -13,10 +13,12 @@ Three things that matter before you touch anything:
   `Code.gs` into the editor wipes the live key**; retype it before deploying, or
   every read fails on good photos.
 - ⚠ **Check what is live before debugging a live symptom.** Open the `/exec` URL,
-  Ctrl+U, read line 6 — that HTML comment carries the version. **v2.8 is live and
-  confirmed working (2026-07-26); v3.0 (includes v2.9) is built but NOT deployed** —
-  it needs 5 columns inserted in the live sheet first (HANDOFF.md, v2.9 section). Bump that
-  marker in `Index.html` whenever you change either file, or this check silently rots.
+  Ctrl+U, read line 6 — that HTML comment carries the version. **v3.0 is live
+  (deployed 2026-09-19, sheet columns L:P inserted); a 3.6 read on the live key is not
+  yet seen** — see HANDOFF.md "Deployment state". The link is a company-domain
+  (`/a/macros/…`) link: an anonymous fetch only gets a Google sign-in page, so this check
+  needs Tony's browser. Bump that marker in `Index.html` whenever you change either file,
+  or this check silently rots.
 - 📐 **Rows are written by POSITION.** Adding/moving a column in `HEADERS` means the
   live sheet must get the same column inserted at the same spot. `checkHeaders_`
   refuses mismatched writes; the office has hand-renamed some headers, so read the
