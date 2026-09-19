@@ -208,6 +208,9 @@ backup, temperature 1.0 on EVERY try (was 0 → 0.4 → 0.8). **Checklist and ca
 unchanged** (`LEGACY_AI` = 2.5, 0 → 0.4 → 0.8 ladder, 0.2 rescue): they were never
 benchmarked on 3.6, have no run-on guard, and would share the bills' 20-a-day allowance.
 Move them only after their own benchmark. Each mode picks its settings via `M.ai`.
+The ONE deliberate change for checklists/cards: a daily-cap 429 now shows the plain
+"limit used up - photo saved" message at once, instead of 41 s of waits and raw Google
+JSON. Every other path (503 / per-minute 429 / 404 / 403) is byte-for-byte v2.9 (E19).
 Carries v2.9, so deploy with the v2.9 steps below (sheet columns FIRST); afterwards
 Ctrl+U line 6 must say **v3.0**.
 
@@ -262,7 +265,10 @@ bench replies was stuck inside `vendor_name`; 2.5 has the same failure, worse.
 **Also not done:** a daily request counter the office can see (the `_model` tag in AI Raw
 is the signal that 3.6's allowance ran out that day).
 
-**Tests:** logic 44 → **62** (E1–E18). D1/D2 were changed on purpose: they pinned the old
+**Tester round 2:** no BLOCKING or SHOULD-FIX; confirmed card/checklist on the v2.9 path
+and no `mainOut_` leak from a bill into a card read in one execution.
+
+**Tests:** logic 44 → **63** (E1–E19). D1/D2 were changed on purpose: they pinned the old
 rising temperatures for bills. 14/14 deliberate code breaks caught by the suite. Frontend 28/28.
 **Not proven yet:** a real Apps Script run and a real quota-out day — the first deployed
 day proves those. **Deploy proof:** after the v2.9 steps, send one real bill; its AI Raw

@@ -189,6 +189,17 @@ t('E17 card mode out for the day -> plain message, no waits, 3.6 never touched',
   eq(env.calls.sleeps.length, 0);
 });
 
+// Tester round 2 closed this by hand; kept as a test. Same calls, waits and message as v2.9.
+t('E19 card mode overloaded (503) through every wait -> same error as v2.9, no second model', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(gemini503(), gemini503(), gemini503(), gemini503(), gemini503());
+  const r = c.processCard(WHO);
+  eq(r.ok, false);
+  eq(r.error, 'Error: Gemini HTTP 503: busy', 'v2.9 wording kept');
+  eq(env.calls.fetch.map(modelOf).join(','), [BACKUP, BACKUP, BACKUP, BACKUP, BACKUP].join(','));
+  eq(env.calls.sleeps.join(','), '3000,6000,12000,20000');
+});
+
 t('E18 the bill OCR rescue also runs at 1.0 on 3.6', () => {
   const env = makeEnv(); const c = loadGas(env);
   env.fetchQueue.push(geminiStop('RECITATION'), geminiStop('RECITATION'), geminiStop('RECITATION'),
