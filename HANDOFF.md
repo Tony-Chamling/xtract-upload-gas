@@ -231,6 +231,10 @@ no sheet change. Line 6 must say v3.1.
 **Tests:** logic 63 → **64** (A9 + E15 removed; F1 modes = bill+card, F2 stub saves nothing,
 F3 "Bill / Card" wording); DOM 28 → **27** (3 checklist tests out; "only Bill and Card
 buttons" + "unknown mode ignored" in). 5/5 deliberate breaks caught.
+**Tester round 3:** no BLOCKING. Its SHOULD-FIX ("'— photos kept' falsely claims the stub
+saved the photo") was **refused**: on the phone "photos kept" means kept ON THE PHONE for
+Retry — "Connection failed — photos kept" (nothing reached the server) and "Failed ones kept
+their photos. Tap Retry." prove the meaning. Only an OLD page can reach the stub anyway.
 
 ---
 

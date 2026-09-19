@@ -1,4 +1,4 @@
-# Xtract Upload — phone bill/checklist/card reader (Google Apps Script)
+# Xtract Upload — phone bill/card reader (Google Apps Script)
 
 **Resuming work here? Read `HANDOFF.md` first — it is the pick-up file.**
 Self-contained: assume no memory file and no prior chat.
