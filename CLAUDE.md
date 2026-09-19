@@ -9,13 +9,18 @@ Three things that matter before you touch anything:
   `pwa-shell/config.js` holds the live `/exec` URL as a local-only edit over a
   committed placeholder. Commit by naming files. Details in `HANDOFF.md`.
 - 🔑 **The Gemini key is NOT on disk** (changed 2026-07-26). It lives only in the
-  Apps Script editor. Local `Code.gs` line 30 is the placeholder — so **pasting
+  Apps Script editor. Local `Code.gs` has the placeholder on the `GEMINI_API_KEY` line — so **pasting
   `Code.gs` into the editor wipes the live key**; retype it before deploying, or
   every read fails on good photos.
 - ⚠ **Check what is live before debugging a live symptom.** Open the `/exec` URL,
   Ctrl+U, read line 6 — that HTML comment carries the version. **v2.8 is live and
-  confirmed working (2026-07-26)**; bump that marker in `Index.html` whenever you
-  change either file, or this check silently rots.
+  confirmed working (2026-07-26); v2.9 is built but NOT deployed** — it needs 5
+  columns inserted in the live sheet first (HANDOFF.md, v2.9 section). Bump that
+  marker in `Index.html` whenever you change either file, or this check silently rots.
+- 📐 **Rows are written by POSITION.** Adding/moving a column in `HEADERS` means the
+  live sheet must get the same column inserted at the same spot. `checkHeaders_`
+  refuses mismatched writes; the office has hand-renamed some headers, so read the
+  LIVE header row before adding an anchor.
 - Deploying = re-paste **BOTH** `Code.gs` and `Index.html`, retype the key, then
   **Deploy a NEW version**. Saving alone changes nothing on the live link.
 

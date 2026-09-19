@@ -1,5 +1,11 @@
 /**********************************************************************
- *  XTRACT UPLOAD v2.8  -  Google Apps Script backend
+ *  XTRACT UPLOAD v2.9  -  Google Apps Script backend
+ *  (v2.9 adds: bill mode reads the seller's MSME/Udyam no., 2 phones, email
+ *   and address into 5 NEW columns L..P, right after Vendor PAN - Bank Name
+ *   onwards moves 5 columns right. Rows are written by POSITION, so the live
+ *   "Uploads" tab must get the same 5 columns inserted BEFORE this is deployed.
+ *   New header guard checkHeaders_: if a sheet's anchor columns are out of
+ *   place, the write is REFUSED with a plain message instead of scrambling.)
  *  (v2.8 adds: Upload works in checklist mode too - frontend only, no server
  *   change; several selected files still become one request EACH.)
  *  (v2.7 adds: the duplicate scan reads only the key columns instead of every
@@ -61,7 +67,9 @@ var SHEET_TAB = "Uploads";
 var HEADERS = [
   "Upload ID", "Uploaded At", "Uploaded By", "Site", "Status",
   "Date", "Invoice No.", "Vendor Name", "Billed To",
-  "Vendor GSTIN", "Vendor PAN", "Bank Name", "A/c No.", "IFSC",
+  "Vendor GSTIN", "Vendor PAN",
+  "Vendor MSME ID", "Vendor Phone 1", "Vendor Phone 2", "Vendor Email", "Vendor Address",
+  "Bank Name", "A/c No.", "IFSC",
   "Total Invoice Amount", "Photo Link", "AI Raw", "Error"
 ];
 
@@ -81,6 +89,11 @@ var PROMPT = [
   ' "billed_to": "the BUYER / customer the bill is addressed to (To / Buyer) (else empty)",',
   ' "gstin": "the seller 15-character GSTIN (else empty)",',
   ' "pan": "the seller PAN; if not printed, derive it from the GSTIN (its characters 3-12) (else empty)",',
+  ' "msme_id": "the seller MSME / Udyam registration number exactly as printed, e.g. UDYAM-WB-10-0012345, or an older Udyog Aadhaar number (else empty)",',
+  ' "phone_1": "the seller first phone / mobile number as printed (else empty)",',
+  ' "phone_2": "a second, different seller phone / mobile number if printed (else empty)",',
+  ' "email": "the seller email address (else empty)",',
+  ' "address": "the seller full postal address from the letterhead, on one line (else empty)",',
   ' "bank_name": "seller bank name (else empty)",',
   ' "account_no": "seller bank account number (else empty)",',
   ' "ifsc": "seller IFSC code (else empty)",',
@@ -92,6 +105,9 @@ var PROMPT = [
   "  NOT split a single bill that simply runs over several pages.",
   "- Read what is actually on the bill, including handwriting.",
   "- vendor_name is the issuer, NOT 'ORIGINAL FOR RECIPIENT' or similar print labels.",
+  "- msme_id, phone_1, phone_2, email and address are the SELLER's own details. Never",
+  "  copy the buyer's (billed-to / ship-to) phone, email or address into them.",
+  "- Never invent an MSME number: leave msme_id empty unless one is printed.",
   "- total = the grand total payable. Never use a phone number, pincode, GSTIN, or a line-item amount as the total."
 ].join("\n");
 
@@ -104,10 +120,13 @@ var BILL_MERGE_PROMPT = [
   "Reply with ONLY a JSON ARRAY containing EXACTLY ONE object with these keys:",
   "{",
   ' "date":"", "invoice_no":"", "vendor_name":"", "billed_to":"", "gstin":"",',
-  ' "pan":"", "bank_name":"", "account_no":"", "ifsc":"", "total":""',
+  ' "pan":"", "msme_id":"", "phone_1":"", "phone_2":"", "email":"", "address":"",',
+  ' "bank_name":"", "account_no":"", "ifsc":"", "total":""',
   "}",
   "Rules:",
   "- Return an array with EXACTLY ONE object - never more than one.",
+  "- msme_id (MSME / Udyam no.), phone_1, phone_2, email and address are the SELLER's",
+  "  own details, never the buyer's. Leave any of them empty if not printed.",
   "- The grand total is the FINAL payable amount, usually on the last page.",
   "- Bank details are often on the last page; the vendor name on the first.",
   "- pan: if not printed, derive it from the GSTIN (its characters 3-12).",
@@ -122,6 +141,11 @@ var FIELD_MAP = {
   "billed_to": "Billed To",
   "gstin": "Vendor GSTIN",
   "pan": "Vendor PAN",
+  "msme_id": "Vendor MSME ID",
+  "phone_1": "Vendor Phone 1",
+  "phone_2": "Vendor Phone 2",
+  "email": "Vendor Email",
+  "address": "Vendor Address",
   "bank_name": "Bank Name",
   "account_no": "A/c No.",
   "ifsc": "IFSC",
@@ -267,6 +291,8 @@ var MODES = {
     idPrefix: "X-", idRand: true,
     sheetId: function () { return SHEET_ID; },
     tab: SHEET_TAB, headers: HEADERS,
+    // v2.9 header guard: these must sit where HEADERS says (the 5 new columns' edges)
+    anchors: ["Vendor PAN", "Vendor MSME ID", "Vendor Address", "Bank Name"],
     prompt: PROMPT, mergePrompt: BILL_MERGE_PROMPT, fieldKeys: Object.keys(FIELD_MAP),
     folderProp: "PHOTO_FOLDER_ID", folderName: "Xtract Invoice Photos",
     readFailMsg: "Could not read the bill - try a clearer file.",
@@ -512,12 +538,51 @@ function appendRows_(M, rows) {
     var sh = ss.getSheetByName(M.tab);
     if (!sh) sh = ss.insertSheet(M.tab);
     if (sh.getLastRow() === 0) { sh.appendRow(M.headers); sh.setFrozenRows(1); }
+    checkHeaders_(M, sh);
     markDuplicates_(M, sh, rows);
     var safe = rows.map(function (r) { return r.map(safeCell_); });
     sh.getRange(sh.getLastRow() + 1, 1, rows.length, M.headers.length).setValues(safe);
   } finally {
     lock.releaseLock();
   }
+}
+
+// v2.9: rows are written by POSITION, so if the sheet's columns have drifted
+// from the code (columns not inserted after an update, inserted in the wrong
+// place) every value would land under the wrong header with no error. Check a
+// few ANCHOR headers first and refuse the write if they are out of place.
+// Anchors only, compared ignoring case/spacing: the office has renamed some
+// headers by hand ("PC", "Contact ") and that is fine - positions are what matter.
+function checkHeaders_(M, sh) {
+  var n = M.headers.length;
+  var have = sh.getMaxColumns();
+  if (have < n) {
+    throw new Error("The sheet's columns don't match this app version - nothing was " +
+      "written (the photo is saved). The sheet has only " + have + " columns; this " +
+      "version needs " + n + ". Ask the office to fix the header row.");
+  }
+  var got = sh.getRange(1, 1, 1, n).getValues()[0];
+  var names = [M.headers[0], "Error"].concat(M.anchors || []);
+  var bad = [];
+  for (var i = 0; i < names.length; i++) {
+    var at = colOf_(M.headers, names[i]);
+    if (normHeader_(got[at]) !== normHeader_(names[i])) {
+      bad.push('"' + names[i] + '" should be in column ' + colLetter_(at));
+    }
+  }
+  if (bad.length) {
+    throw new Error("The sheet's columns don't match this app version - nothing was " +
+      "written (the photo is saved). " + bad.join("; ") +
+      ". Ask the office to fix the header row.");
+  }
+}
+
+function normHeader_(v) { return String(v == null ? "" : v).replace(/\s+/g, " ").trim().toLowerCase(); }
+
+function colLetter_(i) {   // 0 -> A, 25 -> Z, 26 -> AA
+  var s = "";
+  for (i = i + 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s;
+  return s;
 }
 
 // If a new row's key columns (e.g. Invoice No. + Vendor) already exist in the

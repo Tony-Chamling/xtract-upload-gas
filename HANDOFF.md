@@ -30,16 +30,16 @@ disk** is the real URL. The secret lives on Tony's PC and never in git.
 `Code.gs` used to be the second dirty file, holding the live key on disk over a committed
 placeholder. **It no longer does.** Tony removed it, and the live key now exists in **one
 place only: the Apps Script editor**, typed straight into the deployed web app. Local
-`Code.gs` is clean and matches the commit — line 30 reads `PASTE-YOUR-GEMINI-KEY-HERE`.
+`Code.gs` is clean and matches the commit — the `GEMINI_API_KEY` line reads `PASTE-YOUR-GEMINI-KEY-HERE`.
 
 Better (nothing on disk to leak) but it creates a **new trap that will silently kill the
 app**:
 
-> Pasting local `Code.gs` into the editor **overwrites line 30 with the placeholder** and
+> Pasting local `Code.gs` into the editor **overwrites the `GEMINI_API_KEY` line with the placeholder** and
 > the key is gone. Every read then fails with "Could not read…" on perfectly good photos,
 > and nothing else looks wrong.
 
-So the deploy sequence is now **paste `Code.gs` → retype the key into line 30 → save**.
+So the deploy sequence is now **paste `Code.gs` → retype the key on the `GEMINI_API_KEY` line → save**.
 Never paste and deploy in one motion. There is no copy of the key on the PC to fall back
 on — if the editor's copy is lost, mint a new one at aistudio.google.com.
 
@@ -67,7 +67,12 @@ speed bump for site staff, not real security — don't treat it as one.
 
 ---
 
-## Deployment state — v2.8 live and working, 2026-07-26
+## Deployment state — v2.8 live; v2.9 built, not deployed (2026-09-18)
+
+**v2.9 needs a SHEET change before the deploy** — see the v2.9 section: insert 5 columns
+at L:P in the live Uploads tab first. Deploying first is safe since v2.9's header guard
+(bill uploads are refused with a plain message, nothing scrambled) but no bill lands
+until the columns are in.
 
 **Committed and pushed:** everything below, up to `0938039`. `origin/main` matches, and the
 only dirty file is `pwa-shell/config.js` (by design — see above).
@@ -94,7 +99,7 @@ Updating the live app is **not** just saving in the editor:
 
 1. Re-paste **BOTH** `Code.gs` **and** `Index.html` — pasting only one leaves a
    mismatched pair and the symptoms are confusing.
-2. **Retype the Gemini key into line 30** — pasting `Code.gs` just overwrote it with
+2. **Retype the Gemini key on the `GEMINI_API_KEY` line** (search for it — line numbers move) — pasting `Code.gs` just overwrote it with
    `PASTE-YOUR-GEMINI-KEY-HERE`. Skip this and every read fails on good photos. See the
    key section at the top; this step is new as of 2026-07-26.
 3. **Deploy → Manage deployments → edit → Version: New version → Deploy.**
@@ -193,6 +198,58 @@ pulled — don't "discover" them again.
 Still open if it ever needs to be faster: append via the Sheets REST API instead of
 `openById` + `setValues` (~1s), and `CONCURRENCY` 2→4 in `Index.html` (2× on batches, but
 only on a paid Gemini tier — free tier is ~10 req/min). Both were offered and not taken up.
+
+---
+
+## v2.9 (built 2026-09-18, NOT deployed) — vendor contact fields + header guard
+
+**What:** bill mode asks Gemini for 5 more SELLER fields — `msme_id` (Udyam / old Udyog
+Aadhaar no.), `phone_1`, `phone_2`, `email`, `address` — written to 5 new columns
+**Vendor MSME ID, Vendor Phone 1, Vendor Phone 2, Vendor Email, Vendor Address** at
+**L..P, right after Vendor PAN**. Bank Name onwards moves 5 columns right. Both bill
+prompts say seller-only (never the billed-to party's details) and "never invent an MSME
+number". Card/checklist unchanged. The phone screen is unchanged (it shows name + total).
+
+**The trap this change exposed:** `appendRows_` writes by POSITION and only writes the
+header row on an empty sheet. The live "Uploads" tab has a hand-added **Remarks** column
+(S) with office notes. Deploying v2.9 without inserting the columns first put the MSME ID
+under Bank Name and an IFSC code into Remarks, and still returned `ok:true` (reproduced
+by the tester in a mock shaped like the live sheet).
+
+**The guard (`checkHeaders_`, runs inside the lock before every write, all modes):**
+refuses the write if the sheet grid has fewer columns than the code writes, or if an
+ANCHOR header is out of place — first header + "Error" for every mode, plus Vendor PAN /
+Vendor MSME ID / Vendor Address / Bank Name for bills. The phone gets "The sheet's columns
+don't match this app version - nothing was written (the photo is saved). "X" should be in
+column L…". Photos are saved to Drive before this point, so a refusal loses nothing.
+
+**Why anchors, not an exact header match:** the live sheets were read on 2026-09-18 and
+the office has renamed headers by hand — Checklist says **"PC"** (code: "Process
+Coordinator"); Card says **"Contact "** and **"Email"** (code: "Landline / Tel",
+"Contact Email") with stray tabs/spaces. Positions still line up, so those modes work; an
+exact-match guard would have blocked both on day one. Comparison ignores case + spacing.
+If you ever add an anchor, check the LIVE header text first, not `HEADERS`.
+
+**Deploy order — the sheet FIRST, then the code:**
+1. In "Xtract Invoice Uploads" → Uploads: select columns **L:P** → right-click →
+   **Insert 5 columns left**. Type in L1..P1: `Vendor MSME ID`, `Vendor Phone 1`,
+   `Vendor Phone 2`, `Vendor Email`, `Vendor Address`. Remarks is now column **X**.
+2. Paste `Code.gs` + `Index.html`, retype the key on the `GEMINI_API_KEY` line, Deploy →
+   New version. No new OAuth scope (`getMaxColumns` / `getRange` are Spreadsheet calls
+   already authorised).
+3. Ctrl+U on `/exec` → line 6 must say v2.9.
+4. **The proof:** send ONE real bill, then read that row against its headers — the new
+   values sit under L..P, Bank Name/IFSC/Total under Q..T, and the old rows' Remarks at X
+   are unchanged. "It didn't error" is not the check. If the phone shows the columns
+   message, step 1 is wrong — fix the sheet, nothing needs redeploying.
+
+Tests: logic 37→**44** (A5b/A5c fields land in L..P and blank when absent; C13–C17 guard:
+unmigrated sheet refused with Remarks untouched, header text typed without inserting
+refused, migrated sheet with messy spacing accepted, live-shaped card/checklist not
+blocked, narrow grid refused). C11/C12 now count only history reads (r ≥ 2). Frontend 28/28.
+
+**Not done:** the desktop Xtract (Python) shares this prompt/field list and was NOT
+updated. Existing rows get blank new columns — nothing back-filled.
 
 ---
 

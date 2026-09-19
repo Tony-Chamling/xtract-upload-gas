@@ -17,7 +17,9 @@ const BILL = { date:'11/06/2026', invoice_no:'INV-9', vendor_name:'Tata Steel',
 const PAY = { pin:'1234', name:'Ramesh', site:'Andheri', b64:'B64DATA', mime:'image/jpeg', filename:'b.jpg' };
 
 const H = ['Upload ID','Uploaded At','Uploaded By','Site','Status','Date','Invoice No.',
-  'Vendor Name','Billed To','Vendor GSTIN','Vendor PAN','Bank Name','A/c No.','IFSC',
+  'Vendor Name','Billed To','Vendor GSTIN','Vendor PAN',
+  'Vendor MSME ID','Vendor Phone 1','Vendor Phone 2','Vendor Email','Vendor Address',
+  'Bank Name','A/c No.','IFSC',
   'Total Invoice Amount','Photo Link','AI Raw','Error'];
 const CLH = ['Log ID','Date','Submitted At','Process Coordinator','Task','Owner',
   'Department','Deadline','Status','Photo Link','AI Raw','Error'];
@@ -68,13 +70,48 @@ t('A5 one bill -> one data row, exact cells, return shape', () => {
      JSON.stringify(['count','fields','id','ok','status','warn']), 'return keys');
   const tab = env.docs[c.SHEET_ID]._tabs['Uploads'];
   eq(tab.rows.length, 2, 'header + 1 data row');
-  eq(tab.rows[0].length, 18); eq(tab.rows[1].length, 18);
+  eq(tab.rows[0].length, 23); eq(tab.rows[1].length, 23);
   eq(cell(tab, 1, 'Status', H), 'Read - review');
   eq(cell(tab, 1, 'Vendor Name', H), 'Tata Steel');
   eq(cell(tab, 1, 'Total Invoice Amount', H), '1,180.00');  // 1180 -> by hand
   eq(cell(tab, 1, 'Uploaded By', H), 'Ramesh');
   eq(cell(tab, 1, 'Photo Link', H), 'drive://b.jpg');
   eq(cell(tab, 1, 'Vendor PAN', H), '');                    // pan empty stays empty
+});
+
+// v2.9: the five vendor-contact columns sit right after Vendor PAN. The live
+// sheet has a hand-added Remarks column past Error, and rows are written by
+// POSITION - so the sheet's own columns must be inserted at L..P to match.
+t('A5b v2.9 vendor MSME/phones/email/address land in L..P, prompts ask for them', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(geminiOK([Object.assign({}, BILL, {
+    msme_id: 'UDYAM-WB-10-0012345', phone_1: '+91 98300 11111', phone_2: '033 2222 3333',
+    email: 'accounts@kamala.in', address: '12 Strand Road, Kolkata 700001' })]));
+  c.processInvoice(PAY);
+  const tab = env.docs[c.SHEET_ID]._tabs['Uploads'];
+  eq(H.indexOf('Vendor MSME ID'), 11, 'MSME ID is column L');
+  eq(H.indexOf('Vendor Address'), 15, 'Address is column P');
+  eq(H.indexOf('Bank Name'), 16, 'Bank Name moved to column Q');
+  eq(cell(tab, 1, 'Vendor MSME ID', H), 'UDYAM-WB-10-0012345');
+  eq(cell(tab, 1, 'Vendor Phone 1', H), "'+91 98300 11111", '+91 as text, no #ERROR!');
+  eq(cell(tab, 1, 'Vendor Phone 2', H), '033 2222 3333');
+  eq(cell(tab, 1, 'Vendor Email', H), 'accounts@kamala.in');
+  eq(cell(tab, 1, 'Vendor Address', H), '12 Strand Road, Kolkata 700001');
+  eq(cell(tab, 1, 'Vendor PAN', H), '', 'neighbour column untouched');
+  eq(cell(tab, 1, 'Bank Name', H), '', 'neighbour column untouched');
+  ['msme_id', 'phone_1', 'phone_2', 'email', 'address'].forEach(function (k) {
+    ok(c.PROMPT.indexOf('"' + k + '"') >= 0, 'PROMPT asks for ' + k);
+    ok(c.BILL_MERGE_PROMPT.indexOf('"' + k + '"') >= 0, 'BILL_MERGE_PROMPT asks for ' + k);
+  });
+});
+
+t('A5c v2.9 a bill without the new fields leaves them blank, not "undefined"', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(geminiOK([BILL]));                 // BILL has none of the 5 keys
+  c.processInvoice(PAY);
+  const tab = env.docs[c.SHEET_ID]._tabs['Uploads'];
+  ['Vendor MSME ID', 'Vendor Phone 1', 'Vendor Phone 2', 'Vendor Email', 'Vendor Address']
+    .forEach(function (h) { eq(cell(tab, 1, h, H), '', h + ' blank'); });
 });
 
 t('A6 two bills in one PDF -> 2 rows, -01/-02, link on the FIRST row only', () => {

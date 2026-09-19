@@ -19,6 +19,7 @@ function makeEnv() {
     const tab = {
       name, rows,
       getLastRow: () => rows.length,
+      getMaxColumns: () => Math.max(26, ...rows.map(r => r.length)),  // real sheets start A..Z
       setFrozenRows: () => {},
       appendRow: r => { calls.appendRow++; rows.push(r.slice()); },
       getRange: (r, c, nr, nc) => ({
