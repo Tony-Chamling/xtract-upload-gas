@@ -1,5 +1,9 @@
 /**********************************************************************
- *  XTRACT UPLOAD v3.1  -  Google Apps Script backend
+ *  XTRACT UPLOAD v3.2  -  Google Apps Script backend
+ *  (v3.2: the Gemini key moved out of this file into Script Properties, so
+ *   pasting a new Code.gs can no longer wipe it. No key set -> uploads are
+ *   refused BEFORE anything is saved and the photo stays on the phone for
+ *   Retry. testGeminiKey() checks the key from the editor for free.)
  *  (v3.1: checklist mode RETIRED - the office no longer sends checklists
  *   (2026-09-19). Bills and vendor cards only. processChecklist stays as a
  *   3-line stub so a phone still showing an OLD page gets a plain answer.
@@ -49,10 +53,12 @@
 
 // ======================  CONFIG - EDIT THESE  ======================
 
-// 1) Your Gemini key from https://aistudio.google.com  (older keys start with
-//    AIza...; keys made in 2026 look different - both work)
-//    This project is private to your Google account, so the key stays safe here.
-var GEMINI_API_KEY = "PASTE-YOUR-GEMINI-KEY-HERE";
+// 1) Your Gemini key from https://aistudio.google.com is NOT typed in this file
+//    (v3.2). It lives in Script Properties, so pasting a new Code.gs can never
+//    wipe it: Apps Script editor -> Project Settings (gear, left) -> Script
+//    Properties -> Add script property -> Property GEMINI_API_KEY, Value = the key
+//    -> Save. Then run testGeminiKey (function list, Run) - the log must say OK.
+//    (Older keys start with AIza...; keys made in 2026 look different - both work.)
 
 // 2) TWO separate Google Sheets - one per mode. Open each Sheet and copy
 //    the long ID from the address bar:
@@ -400,6 +406,9 @@ function processUpload_(modeKey, payload) {
     if (!payload || payload.pin !== CREW_PIN) {
       return { ok: false, error: "Wrong PIN - ask the office for the correct one." };
     }
+    // v3.2: no key = every read would fail. Stop BEFORE the photo is saved, so
+    // Drive doesn't fill with photos that have no row; the phone keeps it for Retry.
+    if (!geminiKey_()) return { ok: false, error: NO_KEY_MSG };
     // Accept either the new multi-photo shape (images: [{b64,mime,filename},...])
     // or the original single-photo shape (b64/mime/filename) - both still work.
     var imgs = (payload.images && payload.images.length)
@@ -492,7 +501,7 @@ function processUpload_(modeKey, payload) {
     return M.result(list, out, ctx, rows);
 
   } catch (err) {
-    return { ok: false, error: String(err) };   // never crash silently
+    return { ok: false, error: hideKey_(String(err)) };   // never crash silently
   }
 }
 
@@ -701,7 +710,7 @@ function overflowed_(M, list) {
 // be tried, and throws on anything the backup could not fix either.
 function callModel_(model, body) {
   var url = "https://generativelanguage.googleapis.com/v1beta/models/"
-          + model + ":generateContent?key=" + GEMINI_API_KEY;
+          + model + ":generateContent?key=" + geminiKey_();
   var waits = [3, 6, 12, 20];   // free tier gets busy; be patient
   for (var i = 0; ; i++) {
     var resp = UrlFetchApp.fetch(url, {
@@ -734,6 +743,60 @@ function callModel_(model, body) {
     if (code === 429 || code === 503 || code === 404) return { code: code, text: errText, perDay: perDay };
     throw new Error("Gemini HTTP " + code + ": " + errText.slice(0, 300));
   }
+}
+
+// ------------------  v3.2 the Gemini key  ------------------
+// The key lives in Script Properties (Project Settings -> Script Properties ->
+// GEMINI_API_KEY), never in this file, so pasting a new Code.gs can't wipe it.
+// Trimmed, because a pasted key often carries a stray space or line break.
+// Blank, or the old "PASTE-YOUR..." placeholder, counts as not set.
+function geminiKey_() {
+  var k = PropertiesService.getScriptProperties().getProperty("GEMINI_API_KEY");
+  k = String(k == null ? "" : k).trim();
+  return (k && k.indexOf("PASTE-YOUR") !== 0) ? k : "";
+}
+
+// The phone adds " — photos kept" after this, so it doesn't repeat that.
+var NO_KEY_MSG = "The app's AI key is not set up yet - nothing was saved. Tell the office, then tap Retry.";
+
+// The key rides in the request URL, and a network error message can quote that
+// URL. Never let it reach a phone screen or a log.
+function hideKey_(s) {
+  var k = geminiKey_();
+  return k ? String(s).split(k).join("[key hidden]") : String(s);
+}
+
+// Run this from the Apps Script editor (pick it in the function list, press Run,
+// read the Execution log) after setting or changing the key. It asks Google for
+// the model LIST - free, it spends none of the 20-a-day reading allowance - and
+// says whether the key works and both reading models are there. Never prints the key.
+function testGeminiKey() {
+  var msg, k = geminiKey_();
+  if (!k) {
+    msg = "NOT SET - add GEMINI_API_KEY under Project Settings > Script Properties, then run this again.";
+  } else {
+    try {
+      var resp = UrlFetchApp.fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key="
+        + k, { muteHttpExceptions: true });
+      var code = resp.getResponseCode();
+      if (code !== 200) {
+        msg = "KEY REJECTED - Google answered HTTP " + code + ". Re-copy the whole key " +
+              "(the one saved now is " + k.length + " characters long).";
+      } else {
+        var names = (JSON.parse(resp.getContentText()).models || []).map(function (m) { return m.name; });
+        var gone = [GEMINI_MODEL, GEMINI_BACKUP_MODEL].filter(function (m) {
+          return names.indexOf("models/" + m) < 0;
+        });
+        msg = gone.length
+          ? "KEY WORKS, but Google no longer lists " + gone.join(" and ") + " - bills will fail over or stop. Tell Claude."
+          : "OK - the key works and both reading models are there (" + GEMINI_MODEL + ", " + GEMINI_BACKUP_MODEL + ").";
+      }
+    } catch (e) {
+      msg = "COULD NOT REACH GOOGLE - " + hideKey_(String(e));
+    }
+  }
+  console.log(msg);
+  return msg;
 }
 
 // ------------------  v2.4 OCR rescue lane  ------------------

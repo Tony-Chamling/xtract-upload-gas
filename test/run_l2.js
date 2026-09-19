@@ -5,6 +5,7 @@ const V3 = process.argv.includes('--v3');
 const V4 = process.argv.includes('--v4');
 const V5 = process.argv.includes('--v5');
 const V6 = process.argv.includes('--v6');
+const V7 = process.argv.includes('--v7');
 let pass = 0, fail = 0;
 function t(name, fn) {
   try { fn(); pass++; console.log('PASS', name); }
@@ -174,8 +175,9 @@ if (V5) require('./run_l2_v5')({ t, eq, ok, makeEnv, loadGas, geminiOK, gemini50
 
 /* ---------- SECTION F (--v6): checklist mode retired, v3.1 ---------- */
 if (V6) require('./run_l2_v6')({ t, eq, ok, makeEnv, loadGas, geminiOK, H, PAY, BILL });
+if (V7) require('./run_l2_v7')({ t, eq, ok, makeEnv, loadGas, geminiOK, H, PAY, BILL });
 
 console.log('----------------------------------------');
 console.log('PASS ' + pass + '  FAIL ' + fail +
-  '  (A' + (V2 ? '+B' : '') + (V3 ? '+C' : '') + (V4 ? '+D' : '') + (V5 ? '+E' : '') + (V6 ? '+F' : '') + ')');
+  '  (A' + (V2 ? '+B' : '') + (V3 ? '+C' : '') + (V4 ? '+D' : '') + (V5 ? '+E' : '') + (V6 ? '+F' : '') + (V7 ? '+G' : '') + ')');
 process.exitCode = fail ? 1 : 0;

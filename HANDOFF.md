@@ -25,27 +25,22 @@ app → Gemini reads it → a row lands in a Google Sheet. Two modes in one app
 What is **committed** there is a placeholder (`PASTE-YOUR-EXEC-URL-HERE`); what is **on
 disk** is the real URL. The secret lives on Tony's PC and never in git.
 
-### ⚠ The Gemini key moved — this changed on 2026-07-26, don't trust older notes
+### 🔑 The Gemini key lives in Script Properties (v3.2, built 2026-09-19)
 
-`Code.gs` used to be the second dirty file, holding the live key on disk over a committed
-placeholder. **It no longer does.** Tony removed it, and the live key now exists in **one
-place only: the Apps Script editor**, typed straight into the deployed web app. Local
-`Code.gs` is clean and matches the commit — the `GEMINI_API_KEY` line reads `PASTE-YOUR-GEMINI-KEY-HERE`.
+**v3.2 and later:** the key is the Script Property `GEMINI_API_KEY` (editor → Project
+Settings → Script Properties). `Code.gs` has **no key line at all**, so pasting it can't wipe
+anything, and there is nothing to retype. `geminiKey_()` reads it (trimmed; blank or
+`PASTE-YOUR…` = not set). No key → `processUpload_` refuses right after the PIN check,
+**before** any Drive save, with "The app's AI key is not set up yet…". The phone keeps
+the photo for Retry. `testGeminiKey()` (run from the editor) checks the key against
+Google's free model list and never prints it. `hideKey_()` strips the key out of any error
+sent to the phone, because a network error can quote the request URL.
 
-Better (nothing on disk to leak) but it creates a **new trap that will silently kill the
-app**:
-
-> Pasting local `Code.gs` into the editor **overwrites the `GEMINI_API_KEY` line with the placeholder** and
-> the key is gone. Every read then fails with "Could not read…" on perfectly good photos,
-> and nothing else looks wrong.
-
-So the deploy sequence is now **paste `Code.gs` → retype the key on the `GEMINI_API_KEY` line → save**.
-Never paste and deploy in one motion. There is no copy of the key on the PC to fall back
-on — if the editor's copy is lost, mint a new one at aistudio.google.com.
-
-The permanent fix is still Script Properties (`PropertiesService.getScriptProperties()`),
-which removes the retyping step entirely. Offered 2026-07-26, not taken up yet — it's a
-code change plus a redeploy, so it needs Tony's go-ahead, not a drive-by edit.
+**Until v3.2 is deployed, the OLD trap is still live:** v3.0/v3.1 read the key from a
+`var GEMINI_API_KEY` line typed into the editor, and pasting any older `Code.gs` wipes it.
+The one-time switch-over is in SETUP.txt "UPDATING TO v3.2": copy the key out of the
+editor line FIRST, put it in Script Properties, then paste. Script Properties are shared by
+every version and deployment of the project, so setting the property early harms nothing.
 
 Verified 2026-07-25 — **a key has never been committed. Keep it that way.** To re-check:
 
@@ -67,7 +62,7 @@ speed bump for site staff, not real security — don't treat it as one.
 
 ---
 
-## Deployment state — v3.0 pasted + deployed 2026-09-19, NOT yet proven by a real bill; v3.1 built
+## Deployment state — v3.0 deployed 2026-09-19, NOT yet proven by a real bill; v3.1 + v3.2 built, not deployed
 
 **What actually happened on 2026-09-19 (correcting an earlier entry here):** a first report
 said "line 6 says v3.0, test bill tagged 2.5" — WRONG: Tony then pasted the editor's Code.gs
@@ -115,9 +110,9 @@ Updating the live app is **not** just saving in the editor:
 
 1. Re-paste **BOTH** `Code.gs` **and** `Index.html` — pasting only one leaves a
    mismatched pair and the symptoms are confusing.
-2. **Retype the Gemini key on the `GEMINI_API_KEY` line** (search for it — line numbers move) — pasting `Code.gs` just overwrote it with
-   `PASTE-YOUR-GEMINI-KEY-HERE`. Skip this and every read fails on good photos. See the
-   key section at the top; this step is new as of 2026-07-26.
+2. **v3.2+: nothing to retype.** The key is in Script Properties. The first v3.2
+   deploy needs the one-time switch-over (key section at the top). Before v3.2, pasting
+   `Code.gs` wiped the key line and it had to be retyped.
 3. **Deploy → Manage deployments → edit → Version: New version → Deploy.**
    Skipping this means the `/exec` URL keeps serving the OLD code no matter what you saved.
 4. If the new code touches a **new OAuth scope**, the deployed app **hangs on load**
@@ -139,34 +134,12 @@ breakage looks intermittent and per-phone rather than obvious.
 
 ---
 
-## v2.5 (committed in `f0ad803`) — flagged rows now reach the phone
+## v2.5 (`f0ad803`) — flagged rows reach the phone  *(proof in HANDOFF-ARCHIVE.md)*
 
-**The bug:** the v2.3 duplicate guard and the GSTIN/total sanity flags only ever reached
-the *sheet*. `markDuplicates_` stamped `"Possible duplicate"` into `rows`, then bill's
-`result:` returned a **hardcoded** `status: "Read - review"`, and `finishOne` in
-`Index.html` never read `res.status` at all. A site person could photograph the same bill
-twice and get a green ✓ both times. The office found out hours later, in a spreadsheet.
-
-That inverts the point of the guard: the person holding the phone is the only one who can
-re-shoot a bill whose GSTIN didn't read, or stop a double-send — and they were the one
-person not being told.
-
-**The fix**, four small pieces:
-
-- `processUpload_` now passes `rows` into `M.result(list, out, ctx, rows)` — `rows` is
-  post-`appendRows_`, so it carries the Status the sheet actually got.
-- new `warnFrom_(rows, headers)` collects the non-plain Statuses, `""` when all clean.
-- bill and card `result:` return a `warn` field (and bill's `status` is now the real one).
-- `Index.html`: a flagged record stays `status: "done"` (**it did save** — amber is "check
-  this", not a failure) but gains `q.warn`, rendering an amber `!` tick, an amber row, and
-  a result line led by `⚠ <warning>`. The summary title reads "Saved — N needs a check".
-
-Deliberate call: flagged rows still count in the **Saved** stat, because they are saved.
-The amber tick and the title are the signal, not a fourth counter.
-
-Tests: `npm test` 35→35 (A5's return-shape pin updated for the new key; C4/C5/C9 now
-assert the warning reaches the caller). `npm run test:frontend` 20→**23** (three new DOM
-checks on the amber path).
+**Rule:** any Status other than plain "Read - review" / "New - review" goes back to the
+phone as `warn` (`warnFrom_`) and shows as an amber `!` tick. The record still counts as
+**Saved** (it did save; amber means "check this"). The person holding the phone is the only
+one who can re-shoot a bill or stop a double-send, so they must be told, not just the sheet.
 
 ---
 
@@ -217,6 +190,34 @@ only on a paid Gemini tier — free tier is ~10 req/min). Both were offered and 
 
 ---
 
+## v3.2 (built 2026-09-19, NOT deployed) — Gemini key in Script Properties
+
+**Why:** every deploy, pasting `Code.gs` wiped the key line, and forgetting to retype it
+made every read fail on good photos. **What:** see the key section at the top. Server only;
+`Index.html` changed only its line-6 marker. **Deploy order (one unproven change at a
+time — the v3.1 veteran condition; it is NOT a ledger class, see below):** v3.0 proven → v3.1 deployed and proven → then v3.2, using
+SETUP.txt "UPDATING TO v3.2". Its steps 1–2 (copy the key into Script Properties) can be
+done any time, because older versions ignore the property. **Proof after deploy:**
+`testGeminiKey` says OK in the editor, Ctrl+U line 6 = v3.2, one real bill pasted.
+**Tester round 1: no BLOCKING.** SHOULD-FIX "`testGeminiKey` has no PIN check" was
+**accepted as a known exposure, not fixed.** Anyone with the page can call it: they learn
+whether the key works, its length and the model list, never the key, and each call spends
+one of the account's UrlFetch calls. A PIN gate would also stop the owner running it from
+the editor, and telling the editor apart from the page needs a new OAuth scope (the hang
+trap). `processInvoice` behind a committed 4-digit PIN is the bigger door anyway.
+**Veteran: NOT signed off yet: 4 conditions, each closed only by Tony PASTING the evidence.**
+Ledger F-J/F-C: the 75 tests run against a Script Properties mock written by the same author
+as `geminiKey_()`, so they prove the logic hangs together, not real Apps Script behaviour.
+F-E: the new-permission hang. **C1** the exact `testGeminiKey` log line after the property
+is set. **C2** what a fresh open of `/exec` shows after deploying (the app, or a consent
+screen). **C3** Ctrl+U line 6 = v3.2. **C4** one real bill's row, including AI Raw.
+**Refused (no-gos of the bet):** moving `CREW_PIN` to properties (pasting doesn't wipe it:
+the real PIN is the committed value), sending the key in a header instead of the URL, any
+prompt / model / column / UI change. **Tests:** logic 64 → **75** (G1–G11);
+`gas_mocks.js` now seeds a test key. 7/7 deliberate breaks caught. DOM 27/27.
+
+---
+
 ## v3.1 (built 2026-09-19, NOT deployed) — checklist mode retired
 
 **Why:** Tony, 2026-09-19: "We are not feeding the checklist any more. Please remove the
@@ -235,7 +236,8 @@ buttons" + "unknown mode ignored" in). 5/5 deliberate breaks caught.
 saved the photo") was **refused**: on the phone "photos kept" means kept ON THE PHONE for
 Retry — "Connection failed — photos kept" (nothing reached the server) and "Failed ones kept
 their photos. Tap Retry." prove the meaning. Only an OLD page can reach the stub anyway.
-**Veteran: signed off WITH CONDITIONS (ledger F-B — don't stack two unproven changes).**
+**Veteran: signed off WITH CONDITIONS (don't stack two unproven changes — a deploy rule,
+not ledger F-B, which is "the measurement corrupts its own baseline"; corrected 2026-09-19).**
 Deploy v3.1 only AFTER v3.0 is proven live: Tony pastes a real bill's row whose AI Raw has
 NO `_model` tag (3.6 read it — possible only after the daily reset, since the bench used
 that day's 3.6 allowance). Then deploy v3.1: Ctrl+U line 6 = v3.1, and one more real bill,
@@ -455,12 +457,12 @@ duplicate guard (`markDuplicates_`), GSTIN checksum + total sanity flags
 ```bash
 npm test
 ```
-35/35 logic checks (`run_l2.js --v2 --v3 --v4`).
+75/75 logic checks (`run_l2.js --v2 … --v7`).
 
 ```bash
 npm run test:frontend
 ```
-23/23 DOM checks via jsdom.
+27/27 DOM checks via jsdom.
 
 Tests run **locally in Node** against mocks in `test/gas_mocks.js` — no Google account,
 no quota, no live Sheet touched. Run them before handing anything back. `node_modules/`
@@ -489,7 +491,8 @@ prompt for the "these photos are pages of ONE bill" case. Don't merge them.
 
 - Checkpoint-commit before risky changes; the repo is the undo — **but see the
   `git add -A` ban above.**
-- **Claude cannot `git push`** (safety classifier) — hand Tony the exact line.
+- Claude can push again (proven 2026-09-07). Say what would be published first, and
+  check the result against the GitHub API, not the command's output.
 - Never write file contents into chat; edit files, report only what changed.
 - **Never paste the Gemini key or the `/exec` URL into chat.**
 - Tony green-lights explicitly ("green flag", "go"). A bare "ok" or "sure" is

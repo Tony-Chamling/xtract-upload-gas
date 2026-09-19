@@ -26,13 +26,22 @@ STEP 2.  Create the Apps Script project
    from this folder.
 
 ------------------------------------------------------------------
-STEP 3.  Fill in the 4 settings (top of Code.gs)
+STEP 3.  Fill in the settings (top of Code.gs) + the key (NOT in Code.gs)
 ------------------------------------------------------------------
-   GEMINI_API_KEY = your AIza... key  (same one you used for testing)
    SHEET_ID       = the ID you copied in Step 1
    CREW_PIN       = a simple PIN for staff (e.g. 4253)
-   GEMINI_MODEL   = leave as gemini-2.5-flash
+   GEMINI_MODEL   = leave as it is
 Click the floppy-disk Save icon.
+
+The Gemini key goes in Script Properties, never in Code.gs (since v3.2 -
+so pasting a new Code.gs can never wipe it):
+   1. Left edge of the editor: the gear "Project Settings".
+   2. Scroll to "Script Properties" -> Add script property.
+   3. Property:  GEMINI_API_KEY      Value:  your key from aistudio.google.com
+   4. Save script properties.
+   5. Back in the editor (< > icon), pick  testGeminiKey  in the function
+      list at the top, press Run. The Execution log must say "OK - the key
+      works...". It is free - it does not use the 20-a-day reading allowance.
 
 ------------------------------------------------------------------
 STEP 4.  Publish it as a web app
@@ -90,8 +99,28 @@ UPDATING TO v2.4  (recitation auto-retry + OCR rescue + faster send)
      "Make Desktop Icon.bat" once to get an "Xtract Upload" desktop icon.
 
 ------------------------------------------------------------------
+UPDATING TO v3.2  (the key moves out of Code.gs - do it in THIS order)
+------------------------------------------------------------------
+1. BEFORE pasting anything: in the editor's Code.gs, find the line
+   var GEMINI_API_KEY = "...";  and copy the key between the quotes.
+   (Pasting the new Code.gs deletes that line - copy it first. Your desktop
+   VendorInvoices\config.txt holds the same key if you miss this.)
+2. Put it in Script Properties - Step 3 above, points 1-4.
+3. Paste BOTH files fully (Code.gs and Index). Save. No key to retype.
+4. Run testGeminiKey (Step 3, point 5) - it must say OK.
+   No new permission is EXPECTED. If Google shows "Authorisation required"
+   here, click through and Allow - better here than on the staff's phones
+   (a web app waiting for a new permission just hangs on load).
+5. Deploy -> Manage deployments -> edit (pencil) -> Version: New -> Deploy.
+6. Ctrl+U on the /exec link: line 6 must say v3.2. Send one real bill.
+From now on an update is just: paste both files, Deploy a new version.
+
+------------------------------------------------------------------
 IF SOMETHING LOOKS WRONG (easy debugging)
 ------------------------------------------------------------------
+* The phone says "The app's AI key is not set up yet" -> Script Properties
+  has no GEMINI_API_KEY (or it is blank). Add it (Step 3), run
+  testGeminiKey, then staff tap Retry. Nothing was saved, so no clean-up.
 * A row says "ERROR" -> read the "Error" column; it says why.
 * Fields look off -> open the "AI Raw" column to see exactly what the
   AI read, and click "Photo Link" to see the actual bill.

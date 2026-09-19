@@ -8,10 +8,11 @@ Three things that matter before you touch anything:
 - ⛔ **Never run `git add -A` / `git add .` / `git commit -a` in this repo.**
   `pwa-shell/config.js` holds the live `/exec` URL as a local-only edit over a
   committed placeholder. Commit by naming files. Details in `HANDOFF.md`.
-- 🔑 **The Gemini key is NOT on disk** (changed 2026-07-26). It lives only in the
-  Apps Script editor. Local `Code.gs` has the placeholder on the `GEMINI_API_KEY` line — so **pasting
-  `Code.gs` into the editor wipes the live key**; retype it before deploying, or
-  every read fails on good photos.
+- 🔑 **The Gemini key is NOT on disk.** From v3.2 it is the Script Property
+  `GEMINI_API_KEY` (editor → Project Settings), and `Code.gs` has no key line, so a
+  paste can't wipe it. **Until v3.2 is deployed, the live v3.0 still keeps the key on a
+  line in the editor, and pasting any older `Code.gs` wipes it.** The switch-over
+  steps are in SETUP.txt "UPDATING TO v3.2". Never put a key in any file.
 - ⚠ **Check what is live before debugging a live symptom.** Open the `/exec` URL,
   Ctrl+U, read line 6 — that HTML comment carries the version. **v3.0 was pasted and
   deployed 2026-09-19 (columns L:P in); no real bill's row has been SEEN yet; v3.1
@@ -25,11 +26,11 @@ Three things that matter before you touch anything:
   live sheet must get the same column inserted at the same spot. `checkHeaders_`
   refuses mismatched writes; the office has hand-renamed some headers, so read the
   LIVE header row before adding an anchor.
-- Deploying = re-paste **BOTH** `Code.gs` and `Index.html`, retype the key, then
-  **Deploy a NEW version**. Saving alone changes nothing on the live link.
+- Deploying = re-paste **BOTH** `Code.gs` and `Index.html` (before v3.2: also retype
+  the key), then **Deploy a NEW version**. Saving alone changes nothing on the live link.
 
 ## Commands (these exist — don't invent others)
-- `npm test` → 64/64 logic checks
+- `npm test` → 75/75 logic checks
 - `py tools/bench_gemini.py selftest` → offline check of the model benchmark. Its `bench`
   command SENDS bill photos to Google and spends the daily free quota — ask Tony first.
 - `npm run test:frontend` → 27/27 DOM checks (jsdom)

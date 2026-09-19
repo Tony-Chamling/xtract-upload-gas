@@ -58,7 +58,9 @@ function makeEnv() {
     };
   }
 
-  const props = {};
+  // v3.2: the Gemini key lives in Script Properties. A test key by default, so
+  // every older test still reaches Gemini; section G deletes or changes it.
+  const props = { GEMINI_API_KEY: 'TEST-KEY-123' };
   const g = {
     console,
     SpreadsheetApp: { openById: id => (docs[id] = docs[id] || makeDoc()) },
@@ -97,7 +99,7 @@ function makeEnv() {
     HtmlService: { XFrameOptionsMode: { ALLOWALL: 1 },
       createHtmlOutputFromFile: () => ({ setTitle(){return this;}, addMetaTag(){return this;}, setXFrameOptionsMode(){return this;} }) }
   };
-  return { g, calls, docs, fetchQueue, lock };
+  return { g, calls, docs, fetchQueue, lock, props };
 }
 
 function loadGas(env) {
