@@ -3,7 +3,7 @@
   "private": true,
   "description": "Xtract Upload - phone app that reads bills / checklists / vendor cards into Google Sheets (Apps Script). Tests run locally in Node.",
   "scripts": {
-    "test": "node test/run_l2.js --v2 --v3 --v4 --v5",
+    "test": "node test/run_l2.js --v2 --v3 --v4 --v5 --v6",
     "test:frontend": "node test/run_l3_dom.js"
   },
   "devDependencies": {

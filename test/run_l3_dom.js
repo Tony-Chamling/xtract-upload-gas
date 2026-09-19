@@ -58,7 +58,7 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
   win.google = { script: {} };
   Object.defineProperty(win.google.script, 'run', { configurable: true, get: function () {
     let ok; const r = { withSuccessHandler: c => { ok = c; return r; }, withFailureHandler: () => r };
-    ['processInvoice', 'processChecklist', 'processCard'].forEach(function (m) {
+    ['processInvoice', 'processCard'].forEach(function (m) {
       r[m] = function (p) {
         win.__sent.push({ method: m, images: (p.images || []).map(x => x.filename) });
         setTimeout(() => ok({ ok: true, id: 'V-1', count: 1, first: { company: 'Bansal Hardware Store', person: 'Abhishek' } }), 10);
@@ -103,7 +103,7 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
   win.attachTo = -1; win.addFiles([pdf('dup.pdf')]); await delay(60);
   Object.defineProperty(win.google.script, 'run', { configurable: true, get: function () {
     let ok; const r = { withSuccessHandler: c => { ok = c; return r; }, withFailureHandler: () => r };
-    ['processInvoice', 'processChecklist', 'processCard'].forEach(function (m) {
+    ['processInvoice', 'processCard'].forEach(function (m) {
       r[m] = function () {
         setTimeout(() => ok({ ok: true, id: 'X-9', count: 1, status: 'Possible duplicate',
                               warn: 'Possible duplicate', fields: { 'Vendor Name': 'Tata Steel' } }), 10);
@@ -124,25 +124,20 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
   t('title tells the person a row needs checking',
     /needs? a check/.test($('sendTitle').textContent), $('sendTitle').textContent);
 
-  // v2.8: Upload is available in EVERY mode. Checklist used to hide it, so pin all
-  // three - a regression here is invisible (the button just quietly isn't there).
-  win.backHome(); win.setMode('checklist');
-  t('Upload button is visible in checklist mode',
-    $('uploadBtn').style.display === 'flex', 'display=' + $('uploadBtn').style.display);
-  t('checklist hint warns against one multi-page PDF',
-    /one page per sheet/i.test($('cardHint').textContent), $('cardHint').textContent);
-  win.setMode('bill');
-  t('Upload button still visible in bill mode', $('uploadBtn').style.display === 'flex');
-  win.setMode('card');
-  t('Upload button still visible in card mode', $('uploadBtn').style.display === 'flex');
+  // v3.1: checklist mode retired - the phone offers Bill and Card only.
+  const modeBtns = Array.from(win.document.querySelectorAll('.modes .mode')).map(b => b.id);
+  t('only two mode buttons: Bill and Card', modeBtns.join(',') === 'modeBill,modeCard', modeBtns.join(','));
+  win.backHome(); win.setMode('card');
+  let threw = '';
+  try { win.setMode('checklist'); } catch (e) { threw = e.message; }
+  t('an unknown / retired mode is ignored - no crash, stays on the current mode',
+    !threw && win.currentMode === 'card', threw || win.currentMode);
 
-  // A checklist file still becomes its own upload, so several pages are several
-  // requests - that is what keeps a dense checklist under the token cap.
-  win.backHome(); win.setMode('checklist');
-  win.attachTo = -1; win.addFiles([pdf('p1.pdf'), pdf('p2.pdf')]); await delay(80);
-  t('two checklist files = two separate uploads, not one merged request',
-    win.queue.length === 2 && win.queue[0].imgs.length === 1 && win.queue[1].imgs.length === 1,
-    'q=' + win.queue.length);
+  // v2.8: Upload is available in every mode - a regression here is invisible
+  // (the button just quietly isn't there), so pin both.
+  t('Upload button visible in card mode', $('uploadBtn').style.display === 'flex');
+  win.setMode('bill');
+  t('Upload button visible in bill mode', $('uploadBtn').style.display === 'flex');
 
   // pageLabel (pure)
   t('pageLabel card front/back/side',

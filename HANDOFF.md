@@ -11,8 +11,8 @@ assume no memory file, no prior chat.
 `github.com/Tony-Chamling/xtract-upload-gas` (private).
 
 **What it is:** site staff photograph a bill on their phone → Google Apps Script web
-app → Gemini reads it → a row lands in a Google Sheet. Three modes in one app
-(Bill / Checklist / Card), each writing to its **own** Sheet.
+app → Gemini reads it → a row lands in a Google Sheet. Two modes in one app
+(Bill / Card), each writing to its **own** Sheet. Checklist mode was retired in v3.1.
 
 ---
 
@@ -67,16 +67,23 @@ speed bump for site staff, not real security — don't treat it as one.
 
 ---
 
-## Deployment state — v3.0 LIVE (includes v2.9), deployed by Tony 2026-09-19
+## Deployment state — v3.0 pasted + deployed 2026-09-19, NOT yet proven by a real bill; v3.1 built
 
-**Observed by Tony 2026-09-19:** Ctrl+U line 6 on the live link says **v3.0**; the 5 sheet
-columns are in (L:P); one real test bill landed under the right headers with
-`"_model":"gemini-2.5-flash"` in AI Raw — the backup read it, through real Apps Script.
-**Still unproven:** that 3.6 itself answers the LIVE key. The tag doesn't say why the
-backup served: most likely the bench had used that day's 3.6 allowance (same project),
-but "3.6 not available to this key" (404) looks identical. **Next check:** the first bill
-after the 1:30 pm reset should have NO `_model` tag. If every bill stays tagged, 3.6 is not
-serving — look there first.
+**What actually happened on 2026-09-19 (correcting an earlier entry here):** a first report
+said "line 6 says v3.0, test bill tagged 2.5" — WRONG: Tony then pasted the editor's Code.gs
+and it was still **v2.8** (no `LEGACY_AI`, model 2.5; v2.8 has no `_model` tag at all). He
+then pasted v3.0 Code.gs, **rotated the Gemini key** (the old one was exposed in chat; old key
+not yet deleted in AI Studio at time of writing), deployed a new version, and inserted the 5
+columns. His live Uploads header row was pasted and checked by running v3.0 against it in the
+mock: every value lands under the right header (N1 said "Vendor Phone 1" twice — renamed).
+**Still unseen:** a real bill's row through the live app. Ask Tony to PASTE the row (not
+describe it) — AI Raw with no `_model` tag = 3.6 read it on the live key.
+**Lesson:** a multiple-choice "what did you see" invites a guess; ask for the pasted text.
+
+**Keys:** the bench key (`VendorInvoices\config.txt`) and the live key are in the SAME Google
+project — confirmed, they were the same key until the rotation; both desktop `config.txt`
+files now hold the new key (tested: models list HTTP 200, 3.6 + 2.5 visible). New AI Studio
+keys are 53 chars and do NOT start with `AIza` — don't validate keys by prefix.
 
 **Pushed 2026-09-19** (Tony's yes): v2.9 + v3.0 to the PRIVATE repo, checked via the GitHub
 API — `main` matched local, and GitHub's `config.js` still holds only the placeholder.
@@ -210,7 +217,24 @@ only on a paid Gemini tier — free tier is ~10 req/min). Both were offered and 
 
 ---
 
-## v3.0 (LIVE 2026-09-19) — bills on Gemini 3.6 + backup model + vendor run-on guard
+## v3.1 (built 2026-09-19, NOT deployed) — checklist mode retired
+
+**Why:** Tony, 2026-09-19: "We are not feeding the checklist any more. Please remove the
+codes." **What:** the phone shows Bill and Card only; `setMode` ignores an unknown mode;
+Code.gs drops `CHECKLIST_*`, `MODES.checklist` and the unused `ctx.dateStr`;
+`processChecklist` stays as a 3-line stub that returns "Checklist upload has been retired…"
+and saves / reads / writes nothing — so a phone still showing an OLD page gets a plain answer
+instead of "Script function not found". **Untouched on purpose (no-go):** the Checklist Google
+Sheet, its rows and the "Xtract Checklist Photos" Drive folder — delete them only on Tony's
+say-so. Bills and cards unchanged. **Deploy:** paste BOTH files, retype the key, New version;
+no sheet change. Line 6 must say v3.1.
+**Tests:** logic 63 → **64** (A9 + E15 removed; F1 modes = bill+card, F2 stub saves nothing,
+F3 "Bill / Card" wording); DOM 28 → **27** (3 checklist tests out; "only Bill and Card
+buttons" + "unknown mode ignored" in). 5/5 deliberate breaks caught.
+
+---
+
+## v3.0 (pasted + deployed 2026-09-19, real-bill proof pending) — bills on Gemini 3.6 + backup model + vendor run-on guard
 
 **What — BILL mode only:** `BILL_AI` = `gemini-3.6-flash` with `gemini-2.5-flash` as
 backup, temperature 1.0 on EVERY try (was 0 → 0.4 → 0.8). **Checklist and card modes are
@@ -347,32 +371,7 @@ updated. Existing rows get blank new columns — nothing back-filled.
 
 ---
 
-## v2.8 (`0938039`, live) — Upload works in checklist mode
-
-Checklist mode was camera-only: `setMode` hid `uploadBtn` for that one mode, on the
-assumption the coordinator always photographs the paper sheet at EOD. Scans and
-gallery shots arrive too, and there was no way to send them. Now the button shows in
-all three modes — **frontend only, no server change**; `processChecklist` already
-accepted whatever `processUpload_` handed it, PDFs included.
-
-Checklist mode has **no `mergePrompt`** (unlike bill and card), and that is correct:
-several checklist pages are more task rows, not one merged record. Selecting several
-files still creates one queue item — and therefore one Gemini request — **per file**,
-because `pickNew` clears `attachTo`. That is what keeps a dense checklist under the
-token cap.
-
-The remaining risk is a **single multi-page PDF**: one file is one request, so all its
-pages land in one reply and can hit `maxOutputTokens` (16384). That failure is already
-handled — `readFailReason_` maps MAX_TOKENS to "send ONE page at a time" — and the mode
-now carries a hint saying so before it happens. Don't "fix" it by raising the cap; the
-underlying failure was a repetition loop on a dense sheet, not a genuinely long answer.
-
-Tests: `npm run test:frontend` 23→**28** (button visible in all three modes, the hint,
-and two files still making two uploads). Logic 37/37 unchanged — the server never moved.
-
-**Version markers bumped to v2.8 in both files.** v2.6 and v2.7 shipped without touching
-`Index.html` line 6, which quietly broke the one live-version check that can't rot. If you
-change either file, bump both.
+*(v2.8 — Upload in checklist mode — moved to `HANDOFF-ARCHIVE.md`: checklist mode is retired.)*
 
 ---
 
@@ -404,18 +403,20 @@ to them. Verified by mutation: restoring the old `getRange` makes exactly C11 an
 
 | Piece | File | Notes |
 |---|---|---|
-| Server | `Code.gs` (38 KB) | Apps Script. `doGet()` serves the UI; `processInvoice/Checklist/Card()` are the three client entry points, all funnelling into `processUpload_()` |
+| Server | `Code.gs` | Apps Script. `doGet()` serves the UI; `processInvoice()` / `processCard()` are the client entry points, both funnelling into `processUpload_()`. `processChecklist()` is a retired stub (v3.1) |
 | Phone UI | `Index.html` (27 KB) | single page, inline everything; queue + retry + progress |
 | App shell | `pwa-shell/` | wraps the `/exec` URL so it opens like an app; `config.js` is the one file to edit |
 | Tests | `test/` | `run_l2*.js` logic tests + `run_l3_dom.js` DOM tests (jsdom) |
 | Launchers | `Start Xtract Upload.bat`, `Make Desktop Icon.bat` | desktop shortcuts, `xtract.ico` |
 
-**Three Sheets, one app** — `SHEET_ID` (Bill), `CHECKLIST_SHEET_ID`, `CARD_SHEET_ID`,
-resolved per-mode by `resolveSheetId_()`. A blank ID falls back to the Bills sheet so
-nothing crashes, but **the plan is three separate sheets** — don't "simplify" to one.
-Bills tab layout is `HEADERS` in `Code.gs`, who/when/status first, deliberately.
+**Two Sheets, one app** — `SHEET_ID` (Bill) and `CARD_SHEET_ID`, resolved per-mode by
+`resolveSheetId_()`. A blank Card ID falls back to the Bills sheet so nothing crashes, but
+**the plan is separate sheets** — don't "simplify" to one. (The old Checklist sheet still
+exists, untouched, since v3.1.) Bills tab layout is `HEADERS` in `Code.gs`, who/when/status
+first, deliberately.
 
-**Model:** `gemini-2.5-flash` — cheap and handles handwriting. The prompts
+**Model:** per mode via `M.ai` — bills `BILL_AI` (3.6 at temp 1.0, 2.5 backup; see v3.0),
+cards `LEGACY_AI` (2.5). The prompts
 (`PROMPT`, `BILL_MERGE_PROMPT`) are tuned against real Indian GST bills; the rules in
 them ("total is never a phone number/pincode/GSTIN", "PAN derives from GSTIN chars
 3–12", "one object per SEPARATE bill") are each there because it got it wrong once.
@@ -427,7 +428,7 @@ them ("total is never a phone number/pincode/GSTIN", "PAN derives from GSTIN cha
 
 - **Recitation auto-retry ladder** — Gemini sometimes refuses with a recitation block.
   Retries (3 tries in all) instead of failing the upload, with rising temperature
-  0 → 0.4 → 0.8 — still true for checklists and cards; since v3.0 BILLS try at 1.0 every
+  0 → 0.4 → 0.8 — still true for cards; since v3.0 BILLS try at 1.0 every
   time (Gemini 3 loops below 1.0).
 - **Drive-OCR rescue lane** (`tryOcrRescue_` / `driveOcrText_`) — if the vision read
   fails, the image goes through Drive's OCR and the text is re-parsed.

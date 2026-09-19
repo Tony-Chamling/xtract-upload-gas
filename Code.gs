@@ -1,5 +1,9 @@
 /**********************************************************************
- *  XTRACT UPLOAD v3.0  -  Google Apps Script backend
+ *  XTRACT UPLOAD v3.1  -  Google Apps Script backend
+ *  (v3.1: checklist mode RETIRED - the office no longer sends checklists
+ *   (2026-09-19). Bills and vendor cards only. processChecklist stays as a
+ *   3-line stub so a phone still showing an OLD page gets a plain answer.
+ *   The Checklist Google Sheet and its Drive photos are untouched.)
  *  (v3.0 adds: BILLS read with Gemini 3.6 Flash at temperature 1.0, falling
  *   back to 2.5 Flash when 3.6 is out of its 20-a-day free quota, overloaded or
  *   retired; and a guard for the one misread left - the vendor name running on
@@ -27,12 +31,12 @@
  *   plus an OCR rescue lane - Drive OCRs the saved photo to text and the
  *   AI reads the text - so staff almost never see a manual Retry.)
  *  (v2.3 added: "Possible duplicate" guard + "Check GSTIN"/"Check total" flags)
- *  Site staff snap bills / checklists / vendor cards -> Gemini reads
- *  them -> rows appear in your three Google Sheets.
+ *  Site staff snap bills / vendor cards -> Gemini reads them -> rows
+ *  appear in your two Google Sheets.
  *
  *  HOW IT WORKS (so it is easy to debug):
- *   1. Phone sends the photo here (processInvoice / processChecklist /
- *      processCard - all three run the same shared engine below).
+ *   1. Phone sends the photo here (processInvoice / processCard - both
+ *      run the same shared engine below).
  *   2. We save the ORIGINAL photo to a Drive folder FIRST (never lost).
  *   3. Gemini reads the photo (forced to reply in machine-readable JSON).
  *   4. Every result row is written to the sheet in ONE call, guarded by
@@ -45,17 +49,17 @@
 
 // ======================  CONFIG - EDIT THESE  ======================
 
-// 1) Your Gemini key from https://aistudio.google.com  (starts with AIza...)
+// 1) Your Gemini key from https://aistudio.google.com  (older keys start with
+//    AIza...; keys made in 2026 look different - both work)
 //    This project is private to your Google account, so the key stays safe here.
 var GEMINI_API_KEY = "PASTE-YOUR-GEMINI-KEY-HERE";
 
-// 2) THREE separate Google Sheets - one per mode. Open each Sheet and copy
+// 2) TWO separate Google Sheets - one per mode. Open each Sheet and copy
 //    the long ID from the address bar:
 //    docs.google.com/spreadsheets/d/THIS-LONG-PART-IS-THE-ID/edit
-//    (If you leave a Checklist/Card ID blank, that mode falls back to the
-//     Bills sheet, so nothing breaks - but the plan is 3 separate sheets.)
+//    (If you leave the Card ID blank, cards fall back to the Bills sheet,
+//     so nothing breaks - but the plan is 2 separate sheets.)
 var SHEET_ID           = "17ZlM2FyRx5LPGFhgHnNOXRnePFGwlfFUZDrgwmJXbI4";       // 📄 Bill
-var CHECKLIST_SHEET_ID = "14x9TYSDgYQCwu9SOVllu0zOkomN9NbgFmDc8sW-WSPY";   // ☑️ Checklist
 var CARD_SHEET_ID      = "1TBd6GP5zAz0mKNmSwXZAw6l-A0HPz2OUIn_UKAGZpvA";      // 👤 Card
 
 // 3) A simple PIN your site staff type once to use the app. Change anytime.
@@ -71,8 +75,8 @@ var GEMINI_BACKUP_MODEL = "gemini-2.5-flash";
 // Google: keep Gemini 3 at temperature 1.0 - lower values make it loop. Measured here:
 // at 0 it looped on a bill and lost that bill's total; at 1.0, no loops.
 var GEMINI_TEMP = 1.0;
-// BILLS only. Checklists and cards were never benchmarked on 3.6 and would share the
-// bills' 20-a-day allowance, so they keep exactly the v2.x setup (2.5, rising
+// BILLS only. Cards were never benchmarked on 3.6 and would share the bills'
+// 20-a-day allowance, so they keep exactly the v2.x setup (2.5, rising
 // temperature on a recitation retry) until they get their own benchmark.
 var BILL_AI   = { models: [GEMINI_MODEL, GEMINI_BACKUP_MODEL],
                   temps: [GEMINI_TEMP, GEMINI_TEMP, GEMINI_TEMP], rescueTemp: GEMINI_TEMP };
@@ -173,46 +177,6 @@ var FIELD_MAP = {
   "total": "Total Invoice Amount"
 };
 
-var CHECKLIST_TAB = "Checklist Log";
-
-var CHECKLIST_HEADERS = [
-  "Log ID", "Date", "Submitted At", "Process Coordinator",
-  "Task", "Owner", "Department", "Deadline", "Status",
-  "Photo Link", "AI Raw", "Error"
-];
-
-var CHECKLIST_PROMPT = [
-  "This is a photo of a printed daily accounting checklist form.",
-  "The form has columns: Task Description | Owned By | Department | Deadline | Tick.",
-  "Read every task row carefully.",
-  "Return ONLY a JSON array — no commentary, no markdown. Each element is one task row:",
-  "{",
-  '  "task": "full task description text",',
-  '  "owner": "name from the Owned By column",',
-  '  "department": "department name",',
-  '  "deadline": "deadline text e.g. EOD, T+1, Before 10:15 AM, On a need basis",',
-  '  "status": "Done if there is any tick mark or handwriting in the Tick column; Not Done if blank"',
-  "}",
-  "Rules:",
-  "- Include EVERY task row even if the Tick column is blank.",
-  "- status must be exactly the word Done or Not Done — nothing else.",
-  "- If task text is unclear, write your best reading followed by (unclear).",
-  "- Return an array even if only one task is visible.",
-  "- Do not skip any rows.",
-  "- Output ONE object per task row and STOP after the last task on the form.",
-  "- NEVER repeat a word or value to fill space. If a column (e.g. Department)",
-  "  holds the same value for every row, simply put that value once in each row.",
-  "- Keep the JSON compact; do not pad or duplicate rows."
-].join("\n");
-
-var CHECKLIST_FIELD_MAP = {
-  "task":       "Task",
-  "owner":      "Owner",
-  "department": "Department",
-  "deadline":   "Deadline",
-  "status":     "Status"
-};
-
 var CARD_TAB = "Vendor Directory";
 
 var CARD_HEADERS = [
@@ -301,7 +265,7 @@ function doGet() {
 }
 
 
-// ================  THE SHARED ENGINE (one path for all 3 modes)  ================
+// ================  THE SHARED ENGINE (one path for both modes)  ================
 // Each mode says: which sheet/tab/columns, what to ask Gemini, how one AI
 // object becomes one row, and what to tell the phone. processUpload_ does
 // the rest, identically for every mode.
@@ -374,52 +338,6 @@ var MODES = {
     }
   },
 
-  checklist: {
-    idPrefix: "CL-", idRand: false,
-    sheetId: function () { return CHECKLIST_SHEET_ID; },
-    tab: CHECKLIST_TAB, headers: CHECKLIST_HEADERS,
-    ai: LEGACY_AI,                // not benchmarked on 3.6 yet - see BILL_AI
-    prompt: CHECKLIST_PROMPT, fieldKeys: Object.keys(CHECKLIST_FIELD_MAP),
-    folderProp: "CHECKLIST_FOLDER_ID", folderName: "Xtract Checklist Photos",
-    readFailMsg: "Could not read the checklist - try a clearer photo.",
-    row: function (data, n, total, ctx, out) {
-      var row = blankRowFor_(CHECKLIST_HEADERS);
-      row[colOf_(CHECKLIST_HEADERS, "Log ID")]              = ctx.id + "-" + pad2_(n + 1);
-      row[colOf_(CHECKLIST_HEADERS, "Date")]                = ctx.dateStr;
-      row[colOf_(CHECKLIST_HEADERS, "Submitted At")]        = ctx.when;
-      row[colOf_(CHECKLIST_HEADERS, "Process Coordinator")] = ctx.by;
-      // First line item only - see the note in bill.row. Rows share the Log ID prefix.
-      row[colOf_(CHECKLIST_HEADERS, "Photo Link")]          = (n === 0) ? ctx.photoLink : "";
-      row[colOf_(CHECKLIST_HEADERS, "AI Raw")]              = JSON.stringify(data).slice(0, 500);
-      for (var key in CHECKLIST_FIELD_MAP) {
-        var val = (data[key] == null) ? "" : String(data[key]).trim();
-        row[colOf_(CHECKLIST_HEADERS, CHECKLIST_FIELD_MAP[key])] = val;
-      }
-      out.push({ status: String(data.status || "").trim() });
-      return row;
-    },
-    errorRow: function (ctx, raw) {
-      var row = blankRowFor_(CHECKLIST_HEADERS);
-      row[colOf_(CHECKLIST_HEADERS, "Log ID")]              = ctx.id;
-      row[colOf_(CHECKLIST_HEADERS, "Date")]                = ctx.dateStr;
-      row[colOf_(CHECKLIST_HEADERS, "Submitted At")]        = ctx.when;
-      row[colOf_(CHECKLIST_HEADERS, "Process Coordinator")] = ctx.by;
-      row[colOf_(CHECKLIST_HEADERS, "Status")]              = "ERROR";
-      row[colOf_(CHECKLIST_HEADERS, "Photo Link")]          = ctx.photoLink;
-      row[colOf_(CHECKLIST_HEADERS, "AI Raw")]              = String(raw).slice(0, 5000);
-      row[colOf_(CHECKLIST_HEADERS, "Error")]               = "AI did not return readable data.";
-      return row;
-    },
-    result: function (list, out, ctx) {
-      var done = 0, notDone = 0;
-      for (var i = 0; i < out.length; i++) {
-        if (out[i].status === "Done") done++;
-        if (out[i].status === "Not Done") notDone++;
-      }
-      return { ok: true, id: ctx.id, total: list.length, done: done, notDone: notDone };
-    }
-  },
-
   card: {
     idPrefix: "V-", idRand: false,
     sheetId: function () { return CARD_SHEET_ID; },
@@ -465,10 +383,16 @@ var MODES = {
   }
 };
 
-// The three names the phone calls — unchanged forever.
+// The names the phone calls — unchanged forever.
 function processInvoice(payload)   { return processUpload_("bill", payload); }
-function processChecklist(payload) { return processUpload_("checklist", payload); }
 function processCard(payload)      { return processUpload_("card", payload); }
+
+// v3.1: checklist mode retired. Only a phone still showing an OLD page can call
+// this; it gets a plain answer instead of "Script function not found". It saves,
+// reads and writes nothing.
+function processChecklist() {
+  return { ok: false, error: "Checklist upload has been retired - only Bill and Card are read now. Close and reopen the app." };
+}
 
 function processUpload_(modeKey, payload) {
   var M = MODES[modeKey];
@@ -488,8 +412,7 @@ function processUpload_(modeKey, payload) {
     var ctx = {
       by:   String(payload.name || "").trim() || "(unknown)",
       site: String(payload.site || "").trim() || "(unspecified)",
-      when:    Utilities.formatDate(now, "GMT+5:30", "dd/MM/yyyy HH:mm"),
-      dateStr: Utilities.formatDate(now, "GMT+5:30", "dd/MM/yyyy"),
+      when: Utilities.formatDate(now, "GMT+5:30", "dd/MM/yyyy HH:mm"),
       id: M.idPrefix + Utilities.formatDate(now, "GMT+5:30", "yyMMdd-HHmmss")
           + (M.idRand ? "-" + Math.floor(Math.random() * 90 + 10) : "")
     };
@@ -647,7 +570,7 @@ function markDuplicates_(M, sh, rows) {
   // Only the key columns are needed to build the key, so read just the span that
   // covers them instead of every column: bills read 2 of 18, cards 5 of 20. This
   // used to pull the whole sheet on EVERY upload, inside the lock - and because
-  // the lock is script-wide, a slow bill scan stalled checklist and card writes
+  // the lock is script-wide, a slow bill scan stalled the other modes' writes
   // too. Full history is still scanned, so nothing stops being detected.
   var keyIdx = M.dup.cols.map(function (h) { return colOf_(M.headers, h); });
   var lo = Math.min.apply(null, keyIdx);
@@ -731,7 +654,7 @@ function callGemini_(parts, prompt, schema, ai, temp) {
     contents: [{ parts: contentParts }],
     generationConfig: {
       temperature: temp,
-      maxOutputTokens: 16384,                   // room for many bills / a long checklist
+      maxOutputTokens: 16384,                   // room for a PDF holding many bills
       thinkingConfig: { thinkingBudget: 0 },    // straight to the answer
       responseMimeType: "application/json",     // Gemini must reply pure JSON
       responseSchema: schema                    // ...matching this exact shape
@@ -879,7 +802,7 @@ function driveOcrText_(b64, mime) {
 // Turn a Gemini stop-reason into a plain-English message the office can act on.
 function readFailReason_(M, reason, raw) {
   if (/^\s*\[\s*\]\s*$/.test(String(raw || "")))
-    return "Nothing found in this photo — check you picked the right button (Bill / Checklist / Card).";
+    return "Nothing found in this photo — check you picked the right button (Bill / Card).";
   if (reason === "MAX_TOKENS")
     return "The photo was too long or dense to read in one go — send ONE page at a time, or a clearer, straighter photo.";
   if (reason === "SAFETY" || reason === "PROHIBITED_CONTENT" || reason === "BLOCKLIST" || reason === "IMAGE_SAFETY")

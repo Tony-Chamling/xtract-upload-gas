@@ -3,7 +3,7 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<!-- Xtract Upload v3.0 — bills on Gemini 3.6 at temp 1.0, 2.5 as backup, vendor run-on guard (server only); v2.9 bill mode reads vendor MSME/phones/email/address (server only); v2.8 upload button in checklist mode too; v2.7 narrowed duplicate scan; v2.6 photo link on first line item only; v2.5 flagged rows warn the phone -->
+<!-- Xtract Upload v3.1 — checklist mode retired (Bill + Card only); v3.0 bills on Gemini 3.6 at temp 1.0, 2.5 as backup, vendor run-on guard (server only); v2.9 bill mode reads vendor MSME/phones/email/address (server only); v2.8 upload button in checklist mode too; v2.7 narrowed duplicate scan; v2.6 photo link on first line item only; v2.5 flagged rows warn the phone -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0D0F12">
 <meta name="mobile-web-app-capable" content="yes">
@@ -165,7 +165,6 @@
     </div>
     <div class="modes">
       <button class="mode active" id="modeBill" onclick="setMode('bill')">📄 Bill</button>
-      <button class="mode" id="modeChecklist" onclick="setMode('checklist')">☑️ Checklist</button>
       <button class="mode" id="modeCard" onclick="setMode('card')">👤 Card</button>
     </div>
     <div class="qhead">
@@ -238,8 +237,6 @@
   var MODE_TXT = {
     bill:      { noun:"bill",      item:"Bill",  side:"Page",       method:"processInvoice",
                  hint:"Tip: for a bill that runs over 2 pages, add each page to the same bill." },
-    checklist: { noun:"checklist", item:"Sheet", side:"Page",       method:"processChecklist",
-                 hint:"Tip: camera or Upload both work. Send one page per sheet — several pages inside ONE PDF can get cut off." },
     card:      { noun:"card",      item:"Card",  side:"Back / side", method:"processCard",
                  hint:"Tip: if the card has details on the back, tap “＋ Back / side” on the card — both sides become one row." }
   };
@@ -286,15 +283,14 @@
 
   // ---------- modes ----------
   function setMode(m) {
-    if (m === currentMode) return;
+    // v3.1: checklist mode retired - an unknown mode is ignored, never half-applied.
+    if (!MODE_TXT[m] || m === currentMode) return;
     if (queue.length && !confirm("Switch mode? The current list will be cleared.")) return;
     currentMode = m; queue = []; attachTo = -1;
-    ["Bill", "Checklist", "Card"].forEach(function (n) {
+    ["Bill", "Card"].forEach(function (n) {
       document.getElementById("mode" + n).classList.toggle("active", n.toLowerCase() === m);
     });
-    // Upload is available in every mode. Checklist used to be camera-only on the
-    // assumption the coordinator always photographs the paper sheet at EOD - but
-    // scans and phone-gallery shots arrive too, and there was no way to send them.
+    // Upload (PDF / gallery) is available in every mode, not just the camera.
     document.getElementById("uploadBtn").style.display = "flex";
     document.getElementById("camLbl").textContent = (m === "card") ? "New card" : "Camera";
     renderQueue();
@@ -518,8 +514,6 @@
         q.msg = (res.count > 1 ? res.count + " bills · " : "") +
                 (f["Vendor Name"] || "Saved") +
                 (f["Total Invoice Amount"] ? " · ₹" + f["Total Invoice Amount"] : "");
-      } else if (currentMode === "checklist") {
-        q.msg = res.total + " tasks · " + res.done + " done · " + res.notDone + " not done";
       } else {
         q.msg = (res.first && res.first.company ? res.first.company : "Saved") +
                 (res.count > 1 ? " +" + (res.count - 1) + " more" : "");

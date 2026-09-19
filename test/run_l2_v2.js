@@ -41,11 +41,12 @@ t('B4 lock busy -> ok:false friendly error, no rows written', () => {
   eq(env.calls.setValues, 0);
 });
 
-t('B5 engine is shared: all three public fns route through processUpload_', () => {
+// v3.1: checklist mode retired (2026-09-19) - bills and cards are the only modes.
+t('B5 engine is shared: both public fns route through processUpload_', () => {
   const c = loadGas(makeEnv());
   ok(typeof c.processUpload_ === 'function');
   ok(typeof c.MODES === 'object');
-  eq(JSON.stringify(Object.keys(c.MODES).sort()), JSON.stringify(['bill','card','checklist']));
+  eq(JSON.stringify(Object.keys(c.MODES).sort()), JSON.stringify(['bill','card']));
   ok(!('callGeminiWithPrompt_' in c), 'duplicate Gemini caller removed');
 });
 

@@ -4,6 +4,7 @@ const V2 = process.argv.includes('--v2');
 const V3 = process.argv.includes('--v3');
 const V4 = process.argv.includes('--v4');
 const V5 = process.argv.includes('--v5');
+const V6 = process.argv.includes('--v6');
 let pass = 0, fail = 0;
 function t(name, fn) {
   try { fn(); pass++; console.log('PASS', name); }
@@ -22,8 +23,6 @@ const H = ['Upload ID','Uploaded At','Uploaded By','Site','Status','Date','Invoi
   'Vendor MSME ID','Vendor Phone 1','Vendor Phone 2','Vendor Email','Vendor Address',
   'Bank Name','A/c No.','IFSC',
   'Total Invoice Amount','Photo Link','AI Raw','Error'];
-const CLH = ['Log ID','Date','Submitted At','Process Coordinator','Task','Owner',
-  'Department','Deadline','Status','Photo Link','AI Raw','Error'];
 const CDH = ['Vendor ID','Captured At','Captured By','Company Name','Brand / Trade Name',
   'Category','Company Type','Contact Person','Designation','Mobile 1','Mobile 2',
   'Landline / Tel','Contact Email','Company Email','Address','Website',
@@ -34,7 +33,6 @@ const CDH = ['Vendor ID','Captured At','Captured By','Company Name','Brand / Tra
 t('A1 headers pinned exactly', () => {
   const c = loadGas(makeEnv());
   eq(JSON.stringify(c.HEADERS), JSON.stringify(H), 'HEADERS');
-  eq(JSON.stringify(c.CHECKLIST_HEADERS), JSON.stringify(CLH), 'CHECKLIST_HEADERS');
   eq(JSON.stringify(c.CARD_HEADERS), JSON.stringify(CDH), 'CARD_HEADERS');
 });
 
@@ -149,25 +147,6 @@ t('A8 retry ladder: one 503 then 200 still succeeds', () => {
   eq(env.calls.fetch.length, 2);
 });
 
-t('A9 checklist -> rows CL-...-01/-02, done counts, return shape', () => {
-  const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(geminiOK([
-    { task: 'Bank rec', owner: 'Asha', department: 'Accounts', deadline: 'EOD', status: 'Done' },
-    { task: 'Petty cash', owner: 'Ravi', department: 'Accounts', deadline: 'EOD', status: 'Not Done' }
-  ]));
-  const r = c.processChecklist({ pin: '1234', name: 'Asha', b64: 'B64', mime: 'image/jpeg' });
-  eq(r.ok, true); eq(r.total, 2); eq(r.done, 1); eq(r.notDone, 1);
-  eq(JSON.stringify(Object.keys(r).sort()),
-     JSON.stringify(['done','id','notDone','ok','total']));
-  const tab = env.docs[c.CHECKLIST_SHEET_ID]._tabs['Checklist Log'];
-  eq(tab.rows.length, 3);
-  ok(/^CL-260714-101500-01$/.test(cell(tab, 1, 'Log ID', CLH)), 'log id, got ' + cell(tab, 1, 'Log ID', CLH));
-  eq(cell(tab, 1, 'Status', CLH), 'Done');
-  eq(cell(tab, 2, 'Status', CLH), 'Not Done');
-  ok(cell(tab, 1, 'Photo Link', CLH), 'link on line item 1');
-  eq(cell(tab, 2, 'Photo Link', CLH), '', 'line item 2 left blank');
-});
-
 t('A10 card -> Vendor Directory row, New - review, return shape', () => {
   const env = makeEnv(); const c = loadGas(env);
   env.fetchQueue.push(geminiOK([{ company_name: 'Johnson Lifts', contact_person: 'Priya',
@@ -193,7 +172,10 @@ if (V4) require('./run_l2_v4')({ t, eq, ok, makeEnv, loadGas, geminiOK, geminiSt
 /* ---------- SECTION E (--v5): Gemini 3.6 + fallback + vendor-overflow guard, v3.0 ---------- */
 if (V5) require('./run_l2_v5')({ t, eq, ok, makeEnv, loadGas, geminiOK, gemini503, gemini429, geminiStop, http, cell, H, PAY, BILL });
 
+/* ---------- SECTION F (--v6): checklist mode retired, v3.1 ---------- */
+if (V6) require('./run_l2_v6')({ t, eq, ok, makeEnv, loadGas, geminiOK, H, PAY, BILL });
+
 console.log('----------------------------------------');
 console.log('PASS ' + pass + '  FAIL ' + fail +
-  '  (A' + (V2 ? '+B' : '') + (V3 ? '+C' : '') + (V4 ? '+D' : '') + (V5 ? '+E' : '') + ')');
+  '  (A' + (V2 ? '+B' : '') + (V3 ? '+C' : '') + (V4 ? '+D' : '') + (V5 ? '+E' : '') + (V6 ? '+F' : '') + ')');
 process.exitCode = fail ? 1 : 0;

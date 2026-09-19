@@ -148,9 +148,9 @@ t('E13 NEGATIVE: a real 60-character firm name is left alone, no re-read', () =>
   eq(cell(tabOf(env, c), 1, 'Status', H), 'Read - review');
 });
 
-// Tester round 1 (BLOCKING): one global model moved checklists and cards to 3.6 too -
-// never benchmarked, no run-on guard there, and they would share the bills' 20/day.
-// They stay EXACTLY on the live v2.x setup until they get their own benchmark.
+// Tester round 1 (BLOCKING): one global model moved cards (and the since-retired
+// checklists) to 3.6 too - never benchmarked, no run-on guard there, and sharing the
+// bills' 20/day. Cards stay EXACTLY on the live v2.x setup until they get their own benchmark.
 const CARD = { company_name: 'Johnson Lifts', contact_person: 'Priya', brand_name: '', category: 'Lifts',
   company_type: '', designation: '', mobile_1: '', mobile_2: '', landline: '', contact_email: '',
   company_email: '', address: '', website: '' };
@@ -160,14 +160,6 @@ t('E14 card mode still reads with 2.5 at temperature 0 - live setup, 3.6 untouch
   const env = makeEnv(); const c = loadGas(env);
   env.fetchQueue.push(geminiOK([CARD]));
   eq(c.processCard(WHO).ok, true);
-  eq(modelOf(env.calls.fetch[0]), BACKUP);
-  eq(env.calls.fetch[0].payload.generationConfig.temperature, 0);
-});
-
-t('E15 checklist mode still reads with 2.5 at temperature 0', () => {
-  const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(geminiOK([{ task: 'Bank rec', owner: 'Asha', department: 'Accounts', deadline: 'EOD', status: 'Done' }]));
-  eq(c.processChecklist(WHO).ok, true);
   eq(modelOf(env.calls.fetch[0]), BACKUP);
   eq(env.calls.fetch[0].payload.generationConfig.temperature, 0);
 });

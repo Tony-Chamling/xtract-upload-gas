@@ -13,9 +13,11 @@ Three things that matter before you touch anything:
   `Code.gs` into the editor wipes the live key**; retype it before deploying, or
   every read fails on good photos.
 - ⚠ **Check what is live before debugging a live symptom.** Open the `/exec` URL,
-  Ctrl+U, read line 6 — that HTML comment carries the version. **v3.0 is live
-  (deployed 2026-09-19, sheet columns L:P inserted); a 3.6 read on the live key is not
-  yet seen** — see HANDOFF.md "Deployment state". The link is a company-domain
+  Ctrl+U, read line 6 — that HTML comment carries the version. **v3.0 was pasted and
+  deployed 2026-09-19 (columns L:P in); no real bill's row has been SEEN yet; v3.1
+  (checklist retired) is built, not deployed** — see HANDOFF.md "Deployment state". A
+  "done" from the editor once turned out to be v2.8: ask Tony to paste, not describe.
+  The link is a company-domain
   (`/a/macros/…`) link: an anonymous fetch only gets a Google sign-in page, so this check
   needs Tony's browser. Bump that marker in `Index.html` whenever you change either file,
   or this check silently rots.
@@ -27,10 +29,10 @@ Three things that matter before you touch anything:
   **Deploy a NEW version**. Saving alone changes nothing on the live link.
 
 ## Commands (these exist — don't invent others)
-- `npm test` → 63/63 logic checks
+- `npm test` → 64/64 logic checks
 - `py tools/bench_gemini.py selftest` → offline check of the model benchmark. Its `bench`
   command SENDS bill photos to Google and spends the daily free quota — ask Tony first.
-- `npm run test:frontend` → 28/28 DOM checks (jsdom)
+- `npm run test:frontend` → 27/27 DOM checks (jsdom)
 - No build step, no lint step.
 
 ## House style

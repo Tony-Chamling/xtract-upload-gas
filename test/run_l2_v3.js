@@ -142,8 +142,6 @@ const LIVE_BILL_V28 = ['Upload ID','Uploaded At','Uploaded By','Site','Status','
 const LIVE_CARD = ['Vendor ID\t','Captured At','Captured By','Company Name','Brand / Trade Name',
   'Category\t','Company Type\t','Contact Person','Designation\t','Mobile 1','Mobile 2','Contact ',
   'Email\t','Company Email        ','Address\t','Website\t','Status\t','Photo Link\t','AI Raw','        Error'];
-const LIVE_CHECKLIST = ['Log ID','Date','Submitted At','PC','Task','Owner','Department','Deadline',
-  'Status','Photo Link','AI Raw','Error'];
 const FULL = Object.assign({}, BILL, { msme_id: 'UDYAM-WB-10-0012345', phone_1: '+91 98300 11111',
   phone_2: '', email: 'a@b.in', address: 'Strand Road' });
 function seed(env, id, tabName, rows) {
@@ -195,16 +193,11 @@ t('C15 correctly migrated sheet (5 inserted at L..P, Remarks now X, messy spacin
   eq(tab.rows[2].length, H.length, 'new row stops before Remarks');
 });
 
-t('C16 live card + checklist sheets with hand-renamed headers are NOT blocked', () => {
+t('C16 live card sheet with hand-renamed headers is NOT blocked', () => {
   const env = makeEnv(); const c = loadGas(env);
   seed(env, c.CARD_SHEET_ID, 'Vendor Directory', [LIVE_CARD]);
-  seed(env, c.CHECKLIST_SHEET_ID, 'Checklist Log', [LIVE_CHECKLIST]);
   env.fetchQueue.push(geminiOK([CARD]));
   eq(c.processCard(PAY).ok, true, 'card mode still writes');
-  env.fetchQueue.push(geminiOK([{ task: 'Bank rec', owner: 'Asha', department: 'Accounts',
-    deadline: 'EOD', status: 'Done' }]));
-  eq(c.processChecklist({ pin: '1234', name: 'Asha', b64: 'B64', mime: 'image/jpeg' }).ok, true,
-     'checklist mode still writes');
 });
 
 t('C17 sheet grid narrower than the code expects -> refused with the plain reason', () => {
