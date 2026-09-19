@@ -105,13 +105,15 @@ t('E9 vendor ran on into the letterhead -> one fresh re-read, clean row', () => 
   eq(cell(tab, 1, 'Status', H), 'Read - review');
 });
 
-t('E10 run-on on every try -> row kept, vendor cut to its first line, flagged', () => {
+// Tester round 1: bill B2 ran on in BOTH bench runs, so a run-on tends to repeat; 3 tries
+// on it would cost 15 x (0.8 + 0.2 x 3) = 21 requests/day > the free 20. One re-read only.
+t('E10 run-on twice -> ONE re-read only, row kept, vendor cut to its first line, flagged', () => {
   const env = makeEnv(); const c = loadGas(env);
   const over = bill({ vendor_name: LETTERHEAD });
-  env.fetchQueue.push(geminiOK([over]), geminiOK([over]), geminiOK([over]));
+  env.fetchQueue.push(geminiOK([over]), geminiOK([over]));
   const r = c.processInvoice(PAY);
   eq(r.ok, true, 'a half-good read beats an ERROR row');
-  eq(env.calls.fetch.length, 3, 'the 3-try budget, not more');
+  eq(env.calls.fetch.length, 2, 'each try spends the 20-a-day quota: 1 re-read, not 2');
   const tab = tabOf(env, c);
   eq(cell(tab, 1, 'Vendor Name', H), 'TATA STEEL LTD');
   eq(cell(tab, 1, 'Status', H), 'Check vendor');
@@ -121,7 +123,7 @@ t('E10 run-on on every try -> row kept, vendor cut to its first line, flagged', 
 t('E11 run-on with no line break -> cut at 100 characters, flagged', () => {
   const env = makeEnv(); const c = loadGas(env);
   const over = bill({ vendor_name: RUN_ON });
-  env.fetchQueue.push(geminiOK([over]), geminiOK([over]), geminiOK([over]));
+  env.fetchQueue.push(geminiOK([over]), geminiOK([over]));
   eq(c.processInvoice(PAY).ok, true);
   eq(cell(tabOf(env, c), 1, 'Vendor Name', H), UNIT.repeat(5).trim(), '5 x 20 chars = the first 100');
   eq(cell(tabOf(env, c), 1, 'Status', H), 'Check vendor');
@@ -144,6 +146,58 @@ t('E13 NEGATIVE: a real 60-character firm name is left alone, no re-read', () =>
   eq(env.calls.fetch.length, 1);
   eq(cell(tabOf(env, c), 1, 'Vendor Name', H), LEGIT);
   eq(cell(tabOf(env, c), 1, 'Status', H), 'Read - review');
+});
+
+// Tester round 1 (BLOCKING): one global model moved checklists and cards to 3.6 too -
+// never benchmarked, no run-on guard there, and they would share the bills' 20/day.
+// They stay EXACTLY on the live v2.x setup until they get their own benchmark.
+const CARD = { company_name: 'Johnson Lifts', contact_person: 'Priya', brand_name: '', category: 'Lifts',
+  company_type: '', designation: '', mobile_1: '', mobile_2: '', landline: '', contact_email: '',
+  company_email: '', address: '', website: '' };
+const WHO = { pin: '1234', name: 'Asha', b64: 'B64', mime: 'image/jpeg' };
+
+t('E14 card mode still reads with 2.5 at temperature 0 - live setup, 3.6 untouched', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(geminiOK([CARD]));
+  eq(c.processCard(WHO).ok, true);
+  eq(modelOf(env.calls.fetch[0]), BACKUP);
+  eq(env.calls.fetch[0].payload.generationConfig.temperature, 0);
+});
+
+t('E15 checklist mode still reads with 2.5 at temperature 0', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(geminiOK([{ task: 'Bank rec', owner: 'Asha', department: 'Accounts', deadline: 'EOD', status: 'Done' }]));
+  eq(c.processChecklist(WHO).ok, true);
+  eq(modelOf(env.calls.fetch[0]), BACKUP);
+  eq(env.calls.fetch[0].payload.generationConfig.temperature, 0);
+});
+
+t('E16 card recitation retry keeps its old rising ladder 0 -> 0.4', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(geminiStop('RECITATION'), geminiOK([CARD]));
+  eq(c.processCard(WHO).ok, true);
+  eq(env.calls.fetch.map(f => f.payload.generationConfig.temperature).join(','), '0,0.4');
+});
+
+t('E17 card mode out for the day -> plain message, no waits, 3.6 never touched', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(gemini429(true));
+  const r = c.processCard(WHO);
+  eq(r.ok, false);
+  ok(/daily/i.test(r.error) && /saved/i.test(r.error), 'plain reason: ' + r.error);
+  eq(env.calls.fetch.map(modelOf).join(','), BACKUP, 'bills keep the whole 3.6 allowance');
+  eq(env.calls.sleeps.length, 0);
+});
+
+t('E18 the bill OCR rescue also runs at 1.0 on 3.6', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(geminiStop('RECITATION'), geminiStop('RECITATION'), geminiStop('RECITATION'),
+    http(200, JSON.stringify({ id: 'tmpdoc9' })), http(200, 'TATA STEEL INV-9 Total 1180'), http(204, ''),
+    geminiOK([BILL]));
+  eq(c.processInvoice(PAY).ok, true);
+  const rescue = env.calls.fetch[6];
+  eq(modelOf(rescue), MAIN);
+  eq(rescue.payload.generationConfig.temperature, 1);
 });
 
 };

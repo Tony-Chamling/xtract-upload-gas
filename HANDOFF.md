@@ -201,11 +201,15 @@ only on a paid Gemini tier — free tier is ~10 req/min). Both were offered and 
 
 ---
 
-## v3.0 (built 2026-09-19, NOT deployed) — Gemini 3.6 + backup model + vendor run-on guard
+## v3.0 (built 2026-09-19, NOT deployed) — bills on Gemini 3.6 + backup model + vendor run-on guard
 
-**What:** `GEMINI_MODEL` = `gemini-3.6-flash`, `GEMINI_BACKUP_MODEL` = `gemini-2.5-flash`,
-`GEMINI_TEMP` = 1.0 on EVERY call (was 0 → 0.4 → 0.8). Carries v2.9, so deploy with the
-v2.9 steps below (sheet columns FIRST); afterwards Ctrl+U line 6 must say **v3.0**.
+**What — BILL mode only:** `BILL_AI` = `gemini-3.6-flash` with `gemini-2.5-flash` as
+backup, temperature 1.0 on EVERY try (was 0 → 0.4 → 0.8). **Checklist and card modes are
+unchanged** (`LEGACY_AI` = 2.5, 0 → 0.4 → 0.8 ladder, 0.2 rescue): they were never
+benchmarked on 3.6, have no run-on guard, and would share the bills' 20-a-day allowance.
+Move them only after their own benchmark. Each mode picks its settings via `M.ai`.
+Carries v2.9, so deploy with the v2.9 steps below (sheet columns FIRST); afterwards
+Ctrl+U line 6 must say **v3.0**.
 
 **Why — benchmark** (`tools/bench_gemini.py`, 5 bills Tony verified × 2 runs, the phone
 app's exact v2.9 prompt, scored on the row the office would keep):
@@ -240,16 +244,26 @@ Office volume is under 15 bills/day and billing stays OFF (both Tony, 2026-09-19
 **The vendor run-on guard.** The one misread 3.6 still makes: `vendor_name` runs on into
 the letterhead (452 and 2,191 chars seen; once it echoed the prompt's own field text) and
 the other fields come back blank. Any object with a vendor name over `VENDOR_MAX` = 100
-chars (real names seen ≤ ~60) → the bill is re-read inside the same 3-try budget. Runs on
-every time → the read is kept, the name cut to its first line (≤ 100 chars), the row
-flagged **Check vendor** (amber on the phone). Better than an ERROR row.
+chars (real names seen ≤ ~60) → the bill is re-read **once**. Runs on again → the read is
+kept, the name cut to its first line (≤ 100 chars), the row flagged **Check vendor** (amber
+on the phone). Better than an ERROR row. Why only once: bill B2 ran on in BOTH bench runs,
+so a run-on tends to repeat, and 3 tries would cost 15 × (0.8 + 0.2 × 3) = 21 requests on a
+15-bill day — over the free 20. With one re-read: 15 × 1.2 = 18.
 
 **Tried and NOT shipped:** a reworded `vendor_name` prompt — fixed one bill, broke another,
 quota cut the run at 7 calls; inconclusive. Schema `maxLength` on strings — the API accepts
 it but ignores it (2,106 chars came back under a cap of 40, live probe 2026-09-19).
 
-**Tests:** logic 44 → **57** (E1–E13). D1/D2 were changed on purpose: they pinned the old
-rising temperatures. 10/10 deliberate code breaks caught by the suite. Frontend 28/28.
+**Tester round 1 (2026-09-19):** BLOCKING — one global model had moved checklists and cards
+to 3.6 too (card run-ons would land unflagged in the Vendor Directory) → fixed by the
+bills-only scope above. SHOULD-FIX — 3 tries on a run-on could burst the 20/day → fixed,
+one re-read. **Refused:** "re-read run-ons on 2.5 instead" — every one of 2.5's 8 looped
+bench replies was stuck inside `vendor_name`; 2.5 has the same failure, worse.
+**Also not done:** a daily request counter the office can see (the `_model` tag in AI Raw
+is the signal that 3.6's allowance ran out that day).
+
+**Tests:** logic 44 → **62** (E1–E18). D1/D2 were changed on purpose: they pinned the old
+rising temperatures for bills. 14/14 deliberate code breaks caught by the suite. Frontend 28/28.
 **Not proven yet:** a real Apps Script run and a real quota-out day — the first deployed
 day proves those. **Deploy proof:** after the v2.9 steps, send one real bill; its AI Raw
 has NO `_model` tag (3.6 read it) — unless 3.6's quota is already out that day.
@@ -387,8 +401,9 @@ them ("total is never a phone number/pincode/GSTIN", "PAN derives from GSTIN cha
 ## What v2.4 added
 
 - **Recitation auto-retry ladder** — Gemini sometimes refuses with a recitation block.
-  Retries (3 tries in all) instead of failing the upload. v2.4 used rising temperature
-  0 → 0.4 → 0.8; since v3.0 every try is at 1.0 (Gemini 3 loops below 1.0).
+  Retries (3 tries in all) instead of failing the upload, with rising temperature
+  0 → 0.4 → 0.8 — still true for checklists and cards; since v3.0 BILLS try at 1.0 every
+  time (Gemini 3 loops below 1.0).
 - **Drive-OCR rescue lane** (`tryOcrRescue_` / `driveOcrText_`) — if the vision read
   fails, the image goes through Drive's OCR and the text is re-parsed.
 - **2-at-a-time sending** (`CONCURRENCY = 2`) — was serial; faster without tripping quota.

@@ -25,7 +25,7 @@ Three things that matter before you touch anything:
   **Deploy a NEW version**. Saving alone changes nothing on the live link.
 
 ## Commands (these exist — don't invent others)
-- `npm test` → 57/57 logic checks
+- `npm test` → 62/62 logic checks
 - `py tools/bench_gemini.py selftest` → offline check of the model benchmark. Its `bench`
   command SENDS bill photos to Google and spends the daily free quota — ask Tony first.
 - `npm run test:frontend` → 28/28 DOM checks (jsdom)
