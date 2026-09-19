@@ -14,8 +14,8 @@ Three things that matter before you touch anything:
   every read fails on good photos.
 - ⚠ **Check what is live before debugging a live symptom.** Open the `/exec` URL,
   Ctrl+U, read line 6 — that HTML comment carries the version. **v2.8 is live and
-  confirmed working (2026-07-26); v2.9 is built but NOT deployed** — it needs 5
-  columns inserted in the live sheet first (HANDOFF.md, v2.9 section). Bump that
+  confirmed working (2026-07-26); v3.0 (includes v2.9) is built but NOT deployed** —
+  it needs 5 columns inserted in the live sheet first (HANDOFF.md, v2.9 section). Bump that
   marker in `Index.html` whenever you change either file, or this check silently rots.
 - 📐 **Rows are written by POSITION.** Adding/moving a column in `HEADERS` means the
   live sheet must get the same column inserted at the same spot. `checkHeaders_`
@@ -25,7 +25,9 @@ Three things that matter before you touch anything:
   **Deploy a NEW version**. Saving alone changes nothing on the live link.
 
 ## Commands (these exist — don't invent others)
-- `npm test` → 37/37 logic checks
+- `npm test` → 57/57 logic checks
+- `py tools/bench_gemini.py selftest` → offline check of the model benchmark. Its `bench`
+  command SENDS bill photos to Google and spends the daily free quota — ask Tony first.
 - `npm run test:frontend` → 28/28 DOM checks (jsdom)
 - No build step, no lint step.
 

@@ -4,14 +4,16 @@
 // copied from the app's output.
 module.exports = function ({ t, eq, ok, makeEnv, loadGas, geminiOK, geminiStop, http, cell, H, PAY, BILL }) {
 
-t('D1 recitation once -> auto-retry succeeds, temperature rises, no ERROR row', () => {
+// v3.0 changed the spec here: every try is at temperature 1.0 (Gemini 3 loops below
+// 1.0), so a retry is a fresh sample at 1.0, no longer a rising 0 -> 0.4 -> 0.8.
+t('D1 recitation once -> auto-retry succeeds as a fresh sample at 1.0, no ERROR row', () => {
   const env = makeEnv(); const c = loadGas(env);
   env.fetchQueue.push(geminiStop('RECITATION'), geminiOK([BILL]));
   const r = c.processInvoice(PAY);
   eq(r.ok, true);
   eq(env.calls.fetch.length, 2, 'exactly two Gemini calls');
-  eq(env.calls.fetch[0].payload.generationConfig.temperature, 0, 'first try precise');
-  eq(env.calls.fetch[1].payload.generationConfig.temperature, 0.4, 'retry re-rolls');
+  eq(env.calls.fetch[0].payload.generationConfig.temperature, 1, 'first try at 1.0');
+  eq(env.calls.fetch[1].payload.generationConfig.temperature, 1, 'retry re-samples at 1.0');
   const tab = env.docs[c.SHEET_ID]._tabs['Uploads'];
   eq(tab.rows.length, 2, 'header + 1 data row, no ERROR row');
   eq(cell(tab, 1, 'Status', H), 'Read - review');
@@ -29,7 +31,7 @@ t('D2 recitation x3 -> OCR rescue reads the text, row written, marked ocr', () =
   const r = c.processInvoice(PAY);
   eq(r.ok, true);
   eq(env.calls.fetch.length, 7, '3 vision + 3 Drive + 1 text call');
-  eq(env.calls.fetch[2].payload.generationConfig.temperature, 0.8, 'ladder reached 0.8');
+  eq(env.calls.fetch[2].payload.generationConfig.temperature, 1, 'third try also at 1.0');
   const rescue = env.calls.fetch[6].payload;
   eq(rescue.contents[0].parts.length, 1, 'rescue call carries NO image');
   ok(/TATA STEEL/.test(rescue.contents[0].parts[0].text), 'OCR text included in prompt');

@@ -1,5 +1,11 @@
 /**********************************************************************
- *  XTRACT UPLOAD v2.9  -  Google Apps Script backend
+ *  XTRACT UPLOAD v3.0  -  Google Apps Script backend
+ *  (v3.0 adds: Gemini 3.6 Flash at temperature 1.0, falling back to 2.5 Flash
+ *   when 3.6 is out of its 20-a-day free quota, overloaded or retired; and a
+ *   guard for the one misread left - the vendor name running on into the
+ *   letterhead: the bill is re-read, and if it keeps happening the name is cut
+ *   back and the row flagged "Check vendor". Includes v2.9 - so the same 5
+ *   sheet columns must be inserted before deploying.)
  *  (v2.9 adds: bill mode reads the seller's MSME/Udyam no., 2 phones, email
  *   and address into 5 NEW columns L..P, right after Vendor PAN - Bank Name
  *   onwards moves 5 columns right. Rows are written by POSITION, so the live
@@ -54,8 +60,16 @@ var CARD_SHEET_ID      = "1TBd6GP5zAz0mKNmSwXZAw6l-A0HPz2OUIn_UKAGZpvA";      //
 // 3) A simple PIN your site staff type once to use the app. Change anytime.
 var CREW_PIN = "1234";
 
-// 4) Which Gemini model reads the bills (flash is cheap & handles handwriting fine):
-var GEMINI_MODEL = "gemini-2.5-flash";
+// 4) Which Gemini model reads the bills. v3.0: 3.6 Flash, measured on 5 real bills
+//    (tools/bench_gemini.py, 2026-09-19): 58 fields right vs 10 for 2.5, 8/10 totals
+//    vs 2/10, 5 s a bill vs 68 s. The FREE tier lets 3.6 read only 20 a day, so when
+//    it is used up (or overloaded, or retired) the read goes to the backup model,
+//    which has its own separate daily allowance.
+var GEMINI_MODEL        = "gemini-3.6-flash";
+var GEMINI_BACKUP_MODEL = "gemini-2.5-flash";
+// Google: keep Gemini 3 at temperature 1.0 - lower values make it loop. Measured here:
+// at 0 it looped on a bill and lost that bill's total; at 1.0, no loops.
+var GEMINI_TEMP = 1.0;
 
 // ===================================================================
 //   You normally do not need to edit anything below this line.
@@ -297,6 +311,7 @@ var MODES = {
     folderProp: "PHOTO_FOLDER_ID", folderName: "Xtract Invoice Photos",
     readFailMsg: "Could not read the bill - try a clearer file.",
     dup: { cols: ["Invoice No.", "Vendor Name"], require: "Invoice No." },
+    overflowKey: "vendor_name",   // v3.0: the field the AI can run on in (see overflowed_)
     row: function (data, n, total, ctx, out) {
       var row = blankRowFor_(HEADERS);
       row[colOf_(HEADERS, "Upload ID")]   = (total > 1) ? (ctx.id + "-" + pad2_(n + 1)) : ctx.id;
@@ -321,6 +336,13 @@ var MODES = {
       var flags = [];
       if (!gstinLooksValid_(fields["Vendor GSTIN"])) flags.push("GSTIN");
       if (!fields["Total Invoice Amount"]) flags.push("total");
+      // v3.0: the AI ran on into the letterhead on every try - keep its first line
+      // (cut to VENDOR_MAX) instead of a 2,000-character cell, and flag the row.
+      if (fields["Vendor Name"].length > VENDOR_MAX) {
+        var vendor = fields["Vendor Name"].split("\n")[0].trim().slice(0, VENDOR_MAX).trim();
+        row[colOf_(HEADERS, "Vendor Name")] = fields["Vendor Name"] = vendor;
+        flags.push("vendor");
+      }
       if (flags.length) row[colOf_(HEADERS, "Status")] = "Check " + flags.join(" & ");
       out.push(fields);
       return row;
@@ -486,17 +508,27 @@ function processUpload_(modeKey, payload) {
     }
     // v2.4: the AI sometimes stops itself mid-reply ("recitation guard" - it
     // thinks it is copying a document it has seen before; printed forms trigger
-    // this at random). That is bad luck, not a bad photo, so we quietly retry
-    // up to 3 times with a rising temperature. Staff never see these retries.
-    var TEMPS = [0, 0.4, 0.8];
-    var g = null, raw = "", list = null;
-    for (var at = 0; at < TEMPS.length; at++) {
-      g    = callGemini_(parts, promptToUse, arraySchema_(M.fieldKeys), TEMPS[at]);
+    // this at random). That is bad luck, not a bad photo, so we quietly retry,
+    // up to 3 tries in all. Staff never see these retries.
+    // v3.0: every try is at GEMINI_TEMP, so each retry is a fresh sample - that
+    // is what breaks a recitation stop, and also a vendor name that ran on into
+    // the letterhead (the one misread 3.6 still makes): that read is kept in
+    // reserve and the bill is read once more.
+    var g = null, raw = "", list = null, keep = null;
+    for (var at = 0; at < 3; at++) {
+      g    = callGemini_(parts, promptToUse, arraySchema_(M.fieldKeys));
       raw  = g.text;
-      list = parseInvoices_(raw);
-      if (list && list.length) break;
+      list = tagModel_(parseInvoices_(raw), g);
+      if (list && list.length) {
+        if (!overflowed_(M, list)) break;
+        keep = { list: list, raw: raw };
+        continue;
+      }
       if (g.finishReason !== "RECITATION") break;   // only the random stop is worth retrying
     }
+    // It ran on every time (or a later try came back empty): use the run-on read.
+    // The row builder cuts the name back and flags "Check vendor" - better than ERROR.
+    if (keep && (!list || !list.length || overflowed_(M, list))) { list = keep.list; raw = keep.raw; }
     // Still nothing? OCR rescue: Drive converts the photo to text (Google's own
     // free OCR) and the AI reads the TEXT - no image in the request means the
     // recitation guard and image blocks cannot fire. Best-effort; never throws.
@@ -666,11 +698,16 @@ function warnFrom_(rows, headers) {
 }
 
 // ---------------------  the single Gemini caller  ---------------------
-// temp: sampling temperature. 0 = precise first try; retries pass a higher
-// value because a fresh dice-roll is what breaks a recitation-guard stop.
-function callGemini_(parts, prompt, schema, temp) {
-  var url = "https://generativelanguage.googleapis.com/v1beta/models/"
-          + GEMINI_MODEL + ":generateContent?key=" + GEMINI_API_KEY;
+// v3.0: one read = the main model, or the backup when the main one can't serve.
+// "Can't serve" = out of today's free quota (a 429 naming a PerDay quota - no
+// point waiting, switch at once), still busy after the waits (429/503), or
+// retired (404). Anything else - a bad key (403), a bad request (400) - would
+// fail on the backup too, so it throws as before.
+// Once the main model is out, the rest of this upload goes straight to the backup
+// (Apps Script resets this flag for every upload).
+var mainOut_ = false;
+
+function callGemini_(parts, prompt, schema) {
   var contentParts = [{ text: prompt }];
   for (var ci = 0; ci < parts.length; ci++) {
     contentParts.push({ inline_data: { mime_type: parts[ci].mime || "image/jpeg", data: parts[ci].b64 } });
@@ -678,15 +715,56 @@ function callGemini_(parts, prompt, schema, temp) {
   var body = {
     contents: [{ parts: contentParts }],
     generationConfig: {
-      temperature: temp || 0,
+      temperature: GEMINI_TEMP,
       maxOutputTokens: 16384,                   // room for many bills / a long checklist
       thinkingConfig: { thinkingBudget: 0 },    // straight to the answer
       responseMimeType: "application/json",     // Gemini must reply pure JSON
       responseSchema: schema                    // ...matching this exact shape
     }
   };
+  var models = mainOut_ ? [GEMINI_BACKUP_MODEL] : [GEMINI_MODEL, GEMINI_BACKUP_MODEL];
+  var perDay = 0, last = null;
+  for (var m = 0; m < models.length; m++) {
+    var r = callModel_(models[m], body);
+    if (r.reply) { r.reply.model = models[m]; return r.reply; }
+    last = r;
+    if (r.perDay) perDay++;
+    if (models[m] === GEMINI_MODEL) mainOut_ = true;
+  }
+  if (perDay === models.length) {
+    throw new Error("The free daily AI reading limit is used up - the photo is saved. " +
+      "Send it again after 1:30 pm, when Google resets it.");
+  }
+  throw new Error("Gemini HTTP " + last.code + ": " + last.text.slice(0, 300));
+}
+
+// Tag rows read by the backup model, so the office can see it in AI Raw.
+function tagModel_(list, g) {
+  if (list && g && g.model && g.model !== GEMINI_MODEL) {
+    for (var i = 0; i < list.length; i++) list[i]._model = g.model;
+  }
+  return list;
+}
+
+// v3.0: true when the AI ran on in the mode's overflowKey field (bills: the vendor
+// name). Real firm names seen are up to ~60 characters; the run-ons 450-2,200.
+var VENDOR_MAX = 100;
+function overflowed_(M, list) {
+  if (!M.overflowKey) return false;
+  for (var i = 0; i < list.length; i++) {
+    var v = list[i][M.overflowKey];
+    if (String(v == null ? "" : v).trim().length > VENDOR_MAX) return true;
+  }
+  return false;
+}
+
+// One model: returns { reply } on 200, { code, text, perDay } when the backup should
+// be tried, and throws on anything the backup could not fix either.
+function callModel_(model, body) {
+  var url = "https://generativelanguage.googleapis.com/v1beta/models/"
+          + model + ":generateContent?key=" + GEMINI_API_KEY;
   var waits = [3, 6, 12, 20];   // free tier gets busy; be patient
-  for (var i = 0; i <= waits.length; i++) {
+  for (var i = 0; ; i++) {
     var resp = UrlFetchApp.fetch(url, {
       method: "post", contentType: "application/json",
       payload: JSON.stringify(body), muteHttpExceptions: true
@@ -698,22 +776,25 @@ function callGemini_(parts, prompt, schema, temp) {
       if (!cands.length) {
         // No candidate at all = Google blocked the prompt/image itself.
         var pf = (out.promptFeedback && out.promptFeedback.blockReason) || "NO_CANDIDATES";
-        return { text: "", finishReason: pf };
+        return { reply: { text: "", finishReason: pf } };
       }
       var cand   = cands[0];
       var cparts = (cand.content && cand.content.parts) || [];
       var text   = cparts.map(function (p) { return p.text || ""; }).join("");
       // finishReason tells us MAX_TOKENS / SAFETY / RECITATION / STOP so callers
       // can explain a bad read instead of showing a blank "unreadable" message.
-      return { text: text, finishReason: cand.finishReason || "" };
+      return { reply: { text: text, finishReason: cand.finishReason || "" } };
     }
-    if ((code === 503 || code === 429) && i < waits.length) {
+    var errText = resp.getContentText();
+    // A daily cap will not lift in 41 s, and every retry counts against it.
+    var perDay = code === 429 && /PerDay/.test(errText);
+    if ((code === 503 || code === 429) && !perDay && i < waits.length) {
       Utilities.sleep(waits[i] * 1000);
       continue;
     }
-    throw new Error("Gemini HTTP " + code + ": " + resp.getContentText().slice(0, 300));
+    if (code === 429 || code === 503 || code === 404) return { code: code, text: errText, perDay: perDay };
+    throw new Error("Gemini HTTP " + code + ": " + errText.slice(0, 300));
   }
-  return { text: "", finishReason: "NO_RESPONSE" };
 }
 
 // ------------------  v2.4 OCR rescue lane  ------------------
@@ -735,8 +816,8 @@ function tryOcrRescue_(M, imgs, promptToUse) {
       + "\n\nNOTE: there is no photo this time. Below is OCR TEXT extracted from"
       + " the photo(s). Read the same fields from this text (it may contain OCR"
       + " mistakes - fix obvious ones like 0/O or 1/l):\n\n" + joined;
-    var g = callGemini_([], textPrompt, arraySchema_(M.fieldKeys), 0.2);
-    var list = parseInvoices_(g.text);
+    var g = callGemini_([], textPrompt, arraySchema_(M.fieldKeys));
+    var list = tagModel_(parseInvoices_(g.text), g);
     if (!list || !list.length) return null;
     for (var n = 0; n < list.length; n++) list[n]._src = "ocr";  // shows in AI Raw so the office knows
     return { list: list, raw: g.text };

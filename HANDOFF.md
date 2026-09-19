@@ -67,15 +67,15 @@ speed bump for site staff, not real security — don't treat it as one.
 
 ---
 
-## Deployment state — v2.8 live; v2.9 built, not deployed (2026-09-18)
+## Deployment state — v2.8 live; v3.0 (includes v2.9) built, not deployed (2026-09-19)
 
-**v2.9 needs a SHEET change before the deploy** — see the v2.9 section: insert 5 columns
-at L:P in the live Uploads tab first. Deploying first is safe since v2.9's header guard
-(bill uploads are refused with a plain message, nothing scrambled) but no bill lands
-until the columns are in.
+**v3.0 needs a SHEET change before the deploy** (it carries v2.9) — see the v2.9 section:
+insert 5 columns at L:P in the live Uploads tab first. Deploying first is safe since the
+header guard refuses bill uploads with a plain message, nothing scrambled, but no bill
+lands until the columns are in.
 
-**Committed and pushed:** everything below, up to `0938039`. `origin/main` matches, and the
-only dirty file is `pwa-shell/config.js` (by design — see above).
+**Pushed:** up to `c834537` (v2.8). **Local only, not pushed:** v2.9 (`b64e2e4`) and v3.0.
+The only file that stays dirty on purpose is `pwa-shell/config.js` (see above).
 
 **Live:** v2.8, confirmed working by Tony on 2026-07-26 after the deploy — a real upload
 went through end to end. That covers v2.5 (amber flagged rows on the phone), v2.6 (photo
@@ -201,6 +201,61 @@ only on a paid Gemini tier — free tier is ~10 req/min). Both were offered and 
 
 ---
 
+## v3.0 (built 2026-09-19, NOT deployed) — Gemini 3.6 + backup model + vendor run-on guard
+
+**What:** `GEMINI_MODEL` = `gemini-3.6-flash`, `GEMINI_BACKUP_MODEL` = `gemini-2.5-flash`,
+`GEMINI_TEMP` = 1.0 on EVERY call (was 0 → 0.4 → 0.8). Carries v2.9, so deploy with the
+v2.9 steps below (sheet columns FIRST); afterwards Ctrl+U line 6 must say **v3.0**.
+
+**Why — benchmark** (`tools/bench_gemini.py`, 5 bills Tony verified × 2 runs, the phone
+app's exact v2.9 prompt, scored on the row the office would keep):
+
+| config | fields right /80 | totals | replies looped to MAX_TOKENS | median s |
+|---|---|---|---|---|
+| 2.5 @ temp 0 — **LIVE today** | 10 | 2/10 | 8/10 | 68 |
+| 2.5 @ temp 1.0 | 21 | 3/10 | 6/10 | 80 |
+| 3.6 @ temp 0 | 48 | 6/9 (1 × 503) | 1 | 4.4 |
+| **3.6 @ temp 1.0 — v3.0** | **58** | **8/10** | **0** | **5.4** |
+
+Pre-registered rule (strictly more fields, no bill's total right fewer times than 2.5,
+median ≤ 2× 2.5's): 3.6 @ 1.0 **PASS**; 3.6 @ 0 **FAIL** (lost bill B1's total both runs).
+Google's Gemini 3 page says keep temperature at 1.0 — "below 1.0 may lead to … looping".
+**Live-app warning:** on these bills today's 2.5 at temp 0 ran 8 of 10 reads into a
+16,000-token loop (67–111 s each). If the office often sees "The photo was too long or
+dense", that is this, not the photos.
+
+**The free-tier quota shaped the design.** 3.6 Flash free tier = **20 requests/day per
+Google project** (live 429 quotaId `GenerateRequestsPerDayPerProjectPerModel-FreeTier`),
+reset at midnight Pacific = 12:30 IST (Mar–Nov) / 1:30 IST (Nov–Mar). Every retry counts.
+Office volume is under 15 bills/day and billing stays OFF (both Tony, 2026-09-19). So:
+- a PerDay 429 switches to the backup at once (no 41 s of waits) and the rest of that
+  upload stays on it; a 429/503 that outlasts the 3/6/12/20 s waits, or a 404 (model
+  retired), also goes to the backup; 403/400 still throw — a backup can't fix a bad key;
+- both models out for the day → the phone says "The free daily AI reading limit is used
+  up - the photo is saved. Send it again after 1:30 pm";
+- rows the backup read carry `"_model":"gemini-2.5-flash"` in AI Raw.
+- ⚠ **Benchmarks spend the same quota** if `VendorInvoices/config.txt`'s key sits in the
+  same Google project as the live key. Run `bench_gemini.py` after office hours.
+
+**The vendor run-on guard.** The one misread 3.6 still makes: `vendor_name` runs on into
+the letterhead (452 and 2,191 chars seen; once it echoed the prompt's own field text) and
+the other fields come back blank. Any object with a vendor name over `VENDOR_MAX` = 100
+chars (real names seen ≤ ~60) → the bill is re-read inside the same 3-try budget. Runs on
+every time → the read is kept, the name cut to its first line (≤ 100 chars), the row
+flagged **Check vendor** (amber on the phone). Better than an ERROR row.
+
+**Tried and NOT shipped:** a reworded `vendor_name` prompt — fixed one bill, broke another,
+quota cut the run at 7 calls; inconclusive. Schema `maxLength` on strings — the API accepts
+it but ignores it (2,106 chars came back under a cap of 40, live probe 2026-09-19).
+
+**Tests:** logic 44 → **57** (E1–E13). D1/D2 were changed on purpose: they pinned the old
+rising temperatures. 10/10 deliberate code breaks caught by the suite. Frontend 28/28.
+**Not proven yet:** a real Apps Script run and a real quota-out day — the first deployed
+day proves those. **Deploy proof:** after the v2.9 steps, send one real bill; its AI Raw
+has NO `_model` tag (3.6 read it) — unless 3.6's quota is already out that day.
+
+---
+
 ## v2.9 (built 2026-09-18, NOT deployed) — vendor contact fields + header guard
 
 **What:** bill mode asks Gemini for 5 more SELLER fields — `msme_id` (Udyam / old Udyog
@@ -237,7 +292,7 @@ If you ever add an anchor, check the LIVE header text first, not `HEADERS`.
 2. Paste `Code.gs` + `Index.html`, retype the key on the `GEMINI_API_KEY` line, Deploy →
    New version. No new OAuth scope (`getMaxColumns` / `getRange` are Spreadsheet calls
    already authorised).
-3. Ctrl+U on `/exec` → line 6 must say v2.9.
+3. Ctrl+U on `/exec` → line 6 must say v3.0 (v2.9 alone was never deployed).
 4. **The proof:** send ONE real bill, then read that row against its headers — the new
    values sit under L..P, Bank Name/IFSC/Total under Q..T, and the old rows' Remarks at X
    are unchanged. "It didn't error" is not the check. If the phone shows the columns
@@ -332,7 +387,8 @@ them ("total is never a phone number/pincode/GSTIN", "PAN derives from GSTIN cha
 ## What v2.4 added
 
 - **Recitation auto-retry ladder** — Gemini sometimes refuses with a recitation block.
-  Retries with rising temperature (0 → 0.4 → 0.8) instead of failing the upload.
+  Retries (3 tries in all) instead of failing the upload. v2.4 used rising temperature
+  0 → 0.4 → 0.8; since v3.0 every try is at 1.0 (Gemini 3 loops below 1.0).
 - **Drive-OCR rescue lane** (`tryOcrRescue_` / `driveOcrText_`) — if the vision read
   fails, the image goes through Drive's OCR and the text is re-parsed.
 - **2-at-a-time sending** (`CONCURRENCY = 2`) — was serial; faster without tripping quota.

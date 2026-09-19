@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 function makeEnv() {
   // reads records every getRange(...).getValues() as {r,c,nr,nc} so a test can pin
   // HOW MUCH of the sheet was pulled, not just that the answer came out right.
-  const calls = { fetch: [], setValue: 0, setValues: 0, appendRow: 0, reads: [] };
+  const calls = { fetch: [], setValue: 0, setValues: 0, appendRow: 0, reads: [], sleeps: [] };
   const lock = { acquired: 0, released: 0, nextTryLock: true };
   const docs = {};            // sheetId -> {getSheetByName, insertSheet, _tabs}
   const fetchQueue = [];      // responses popped by UrlFetchApp.fetch
@@ -77,7 +77,7 @@ function makeEnv() {
     Utilities: {
       base64Decode: s => s,
       newBlob: (d, m, n) => ({ d, m, n, getBytes: () => d }),
-      sleep: () => {},
+      sleep: ms => { calls.sleeps.push(ms); },
       formatDate: (d, tz, fmt) => fmt === 'yyMMdd-HHmmss' ? '260714-101500'
         : fmt === 'dd/MM/yyyy HH:mm' ? '14/07/2026 10:15'
         : fmt === 'dd/MM/yyyy' ? '14/07/2026' : ('FMT?' + fmt)
@@ -112,8 +112,18 @@ const gemini503 = () => ({ getResponseCode: () => 503, getContentText: () => 'bu
 // Gemini answered 200 but STOPPED itself (finishReason, empty text) — v2.4.
 const geminiStop = reason => ({ getResponseCode: () => 200, getContentText: () =>
   JSON.stringify({ candidates: [{ finishReason: reason, content: { parts: [] } }] }) });
+// Google's real 429 shape (quotaId copied from a live reply, 2026-09-19) — v3.0.
+// perDay=true is the free-tier daily cap (20/day on 3.6); false is the per-minute one.
+const gemini429 = perDay => ({ getResponseCode: () => 429, getContentText: () => JSON.stringify({
+  error: { code: 429, status: 'RESOURCE_EXHAUSTED',
+    message: 'You exceeded your current quota, please check your plan and billing details.',
+    details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{
+      quotaId: perDay ? 'GenerateRequestsPerDayPerProjectPerModel-FreeTier'
+                      : 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier',
+      quotaValue: perDay ? '20' : '10' }] },
+      { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '27s' }] } }) });
 // Bare HTTP response for the Drive OCR REST calls — v2.4.
 const http = (code, body) => ({ getResponseCode: () => code, getContentText: () => body });
 const cell = (tab, rowIdx, header, headers) => tab.rows[rowIdx][headers.indexOf(header)];
 
-module.exports = { makeEnv, loadGas, geminiOK, gemini503, geminiStop, http, cell };
+module.exports = { makeEnv, loadGas, geminiOK, gemini503, gemini429, geminiStop, http, cell };
