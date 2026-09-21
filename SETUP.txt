@@ -112,7 +112,7 @@ UPDATING TO v3.2  (the key moves out of Code.gs - do it in THIS order)
    here, click through and Allow - better here than on the staff's phones
    (a web app waiting for a new permission just hangs on load).
 5. Deploy -> Manage deployments -> edit (pencil) -> Version: New -> Deploy.
-6. Ctrl+U on the /exec link: line 6 must say v3.2. Send one real bill.
+6. Open the /exec link: no Checklist button. Send one real bill.
 From now on an update is just: paste both files, Deploy a new version.
 
 ------------------------------------------------------------------
@@ -129,7 +129,8 @@ From v3.0 (live on 2026-09-21) go straight to v3.3, in THIS order:
    asks for permission here, Allow (better here than on the phones).
 5. Deploy -> Manage deployments -> edit (pencil) -> Version: New -> Deploy.
 PROOF - paste each result to Claude:
-6. Ctrl+U on the /exec link: line 6 must say v3.3.
+6. Open the /exec link: only TWO buttons (Bill, Card) - no Checklist.
+   (Ctrl+U does NOT show the version - that page is Google's wrapper.)
 7. Upload "VKA DEVELOPERS JUNE BILL.pdf" (D:\Download) ONCE.
    Expected: the app says it found 15 bills, and 15 new rows appear -
    all marked "Possible duplicate" (they are already in the sheet from

@@ -62,18 +62,19 @@ speed bump for site staff, not real security — don't treat it as one.
 
 ---
 
-## Deployment state — v3.0 LIVE (multi-bill PDFs broken, see 2026-09-21 below); v3.1 + v3.2 + v3.3 built, not deployed
+## Deployment state — v3.3 DEPLOYED 2026-09-21 ~18:00 (one bundle from v3.0); C2 + C3 pending
 
-**What actually happened on 2026-09-19 (correcting an earlier entry here):** a first report
-said "line 6 says v3.0, test bill tagged 2.5" — WRONG: Tony then pasted the editor's Code.gs
-and it was still **v2.8** (no `LEGACY_AI`, model 2.5; v2.8 has no `_model` tag at all). He
-then pasted v3.0 Code.gs, **rotated the Gemini key** (the old one was exposed in chat; old key
-not yet deleted in AI Studio at time of writing), deployed a new version, and inserted the 5
-columns. His live Uploads header row was pasted and checked by running v3.0 against it in the
-mock: every value lands under the right header (N1 said "Vendor Phone 1" twice — renamed).
-**Still unseen:** a real bill's row through the live app. Ask Tony to PASTE the row (not
-describe it) — AI Raw with no `_model` tag = 3.6 read it on the live key.
-**Lesson:** a multiple-choice "what did you see" invites a guess; ask for the pasted text.
+**Seen live 2026-09-21 (pasted by Tony):** `testGeminiKey` in the editor at 17:56:59 → "OK - the
+key works and both reading models are there (gemini-3.6-flash, gemini-2.5-flash)" (key now in
+Script Properties next to PHOTO_/CARD_/CHECKLIST_FOLDER_ID); fresh /exec open → NO permission
+prompt; app shows only Bill + Card (Checklist gone = new files live). **Still open:** C2 June
+PDF → 15 rows, C3 one single bill + AI Raw — after 12:30 IST 2026-09-22 (fresh 3.6 allowance).
+
+**2026-09-19:** a first "line 6 says v3.0" report was WRONG (editor still held v2.8 — and
+line 6 of Ctrl+U is Google's code anyway, see below). v3.0 then went live with the 5 columns
+and a **rotated key** (old one exposed in chat; delete it in AI Studio if not done). The live
+header row was pasted and matched v3.0 in the mock. **Lesson:** ask Tony to PASTE, never to
+pick from a multiple-choice "what did you see".
 
 **2026-09-21 real upload — 3.6 DID read on the live key, and the read was BAD (row 35).**
 Tony re-sent `VKA DEVELOPERS JUNE BILL.pdf` (Drive: same name, same 638,000 bytes as the
@@ -84,11 +85,10 @@ value check ... strictly."); every other field blank. The run-on guard fired as 
 (re-read once, cut to 100 chars), but: (a) 14 of 15 bills were silently missing, with only
 "Check …" shown; (b) the cut name defeated the duplicate check (KIS/26-27/01339 was already
 in the sheet from June); (c) the cut keeps junk when the run-on has no line break.
-**Unexplained:** the cut vendor text sits in 7 cells, B–H (Uploaded At → Vendor Name). The
-v3.0 code can't write that (one `setValues`, one value per column; v3.0→v3.2 diff doesn't
-touch the bill row). The sheet was last modified at 11:13 IST, 26 min after the write, which
-fits an overwrite by hand (one copied cell pasted onto a selected B:H fills them all) but
-proves nothing. **Decisive check:** right-click B35 → Show edit history. Pending.
+**Unexplained:** the cut vendor text sits in 7 cells, B–H (Uploaded At → Vendor Name). The code
+can't write that (one `setValues`, one value per column). Sheet modified 11:13 IST, 26 min after
+the write — fits a hand paste of one cell onto B:H, proves nothing. **Decisive:** right-click
+B35 → Show edit history (pending; veteran: does not gate any deploy).
 
 **Cause found 2026-09-21 — it is the FORCED JSON FORMAT, not the model.** Same PDF, sent
 from this PC with each version's exact prompt + settings (6 reads, script + JSONL in that
@@ -131,10 +131,10 @@ actually observed rather than what was expected to happen.
 
 ### How to check what is actually live (don't guess, and don't trust this file)
 
-`Index.html` line 6 is an HTML comment carrying the version, and HtmlService serves
-comments through to the browser. So: open the `/exec` URL in a desktop browser, press
-**Ctrl+U**, read line 6. That is the only claim about the live version that can't rot.
-Nothing else in the app shows a version number on screen.
+**Ctrl+U on `/exec` does NOT work** (proved 2026-09-21): that page is Google's wrapper — its
+line 6 is Google's JS, and Ctrl+F "Xtract Upload v3" finds nothing. The `Index.html` line-6
+comment lives inside the app's FRAME: right-click the app → View frame source (not yet seen
+working). Reliable today: a visible difference (v3.1+: no Checklist button) + the editor's code.
 
 ### The deploy gotcha that has cost time twice
 
@@ -210,10 +210,10 @@ re-cased bill stays a LOUD flagged row, never silently dropped (round 2 note; H7
 **Tests:** logic 75 → **85** (section H, `test/run_l2_v8.js`; B1 now pins CARDS). 6/6 breaks caught.
 **Tester rounds 2+3 clean. Veteran (2026-09-21): signed off WITH CONDITIONS** — the 15/15 came
 via urllib from this PC, not UrlFetchApp (ledger F-E; bench missed multi-bill = F-J). Tony pastes:
-C1 Ctrl+U line 6 = v3.3 · C2 June PDF via the LIVE app → 15 new rows ("Possible duplicate";
-then delete them) · C3 one real single bill's row + AI Raw. **Tony chose ONE bundled deploy**
-(v3.0 → v3.3, carrying v3.1+v3.2; veteran's advice, live data loss); its "not separable" reason was wrong
-(git has `14b070c` v3.1, `b10932f` v3.2) — each change fails loudly on its own. Rollback = v3.2.
+C1 live version (DONE 2026-09-21 as "no Checklist button" — Ctrl+U can't show it) · C2 June PDF
+via the LIVE app → 15 new rows ("Possible duplicate"; delete them) · C3 one single bill + AI Raw.
+**Tony chose ONE bundled deploy** v3.0 → v3.3 (veteran's advice; its "not separable" reason was
+wrong — git has `14b070c` v3.1, `b10932f` v3.2 — but each change fails loudly). Rollback = v3.2.
 
 ## v3.2 (built 2026-09-19, NOT deployed) — Gemini key in Script Properties
 

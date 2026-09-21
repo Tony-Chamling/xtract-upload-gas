@@ -13,16 +13,15 @@ Three things that matter before you touch anything:
   paste can't wipe it. **Until v3.2 is deployed, the live v3.0 still keeps the key on a
   line in the editor, and pasting any older `Code.gs` wipes it.** The switch-over
   steps are in SETUP.txt "UPDATING TO v3.2". Never put a key in any file.
-- ⚠ **Check what is live before debugging a live symptom.** Open the `/exec` URL,
-  Ctrl+U, read line 6 — that HTML comment carries the version. **v3.0 is live
-  (deployed 2026-09-19); on 2026-09-21 a real 15-bill PDF came back as 1 bill — the
-  forced JSON format, fixed in v3.3. v3.1, v3.2, v3.3 are built, not deployed** — see
-  HANDOFF.md "Deployment state". A
-  "done" from the editor once turned out to be v2.8: ask Tony to paste, not describe.
-  The link is a company-domain
-  (`/a/macros/…`) link: an anonymous fetch only gets a Google sign-in page, so this check
-  needs Tony's browser. Bump that marker in `Index.html` whenever you change either file,
-  or this check silently rots.
+- ⚠ **Check what is live before debugging a live symptom.** **v3.3 was deployed
+  2026-09-21** (one bundle from v3.0: bills without the forced JSON format, checklist
+  retired, key in Script Properties); the June-PDF and single-bill proofs are still open —
+  see HANDOFF.md "Deployment state". **Ctrl+U on `/exec` does NOT show the version** — that
+  page is Google's wrapper; the `Index.html` line-6 marker lives in the app's frame
+  (right-click → View frame source, unproven). Use a visible difference plus what Tony
+  pastes from the editor. A "done" once turned out to be v2.8: ask Tony to paste, not
+  describe. The link is company-domain (`/a/macros/…`): anonymous fetches and Claude's
+  browser only get a Google sign-in page. Still bump the `Index.html` marker on changes.
 - 📐 **Rows are written by POSITION.** Adding/moving a column in `HEADERS` means the
   live sheet must get the same column inserted at the same spot. `checkHeaders_`
   refuses mismatched writes; the office has hand-renamed some headers, so read the
