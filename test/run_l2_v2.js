@@ -1,15 +1,16 @@
 'use strict';
 module.exports = function ({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H, PAY, BILL }) {
 
-t('B1 enforced-JSON: responseMimeType + ARRAY schema with mode fields', () => {
+// v3.3: bills no longer force the format (see SECTION H); cards still do.
+t('B1 enforced-JSON (cards): responseMimeType + ARRAY schema with mode fields', () => {
   const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(geminiOK([BILL]));
-  c.processInvoice(PAY);
+  env.fetchQueue.push(geminiOK([{ company_name: 'Acme' }]));
+  c.processCard({ pin: '1234', name: 'Asha', b64: 'B64', mime: 'image/jpeg' });
   const gc = env.calls.fetch[0].payload.generationConfig;
   eq(gc.responseMimeType, 'application/json');
   eq(gc.responseSchema.type, 'ARRAY');
-  ok(gc.responseSchema.items.properties.vendor_name, 'schema has vendor_name');
-  ok(gc.responseSchema.items.properties.total, 'schema has total');
+  ok(gc.responseSchema.items.properties.company_name, 'schema has company_name');
+  ok(gc.responseSchema.items.properties.contact_person, 'schema has contact_person');
 });
 
 t('B2 one setValues call writes all data rows; appendRow only for headers', () => {

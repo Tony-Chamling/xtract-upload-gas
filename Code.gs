@@ -1,5 +1,8 @@
 /**********************************************************************
- *  XTRACT UPLOAD v3.2  -  Google Apps Script backend
+ *  XTRACT UPLOAD v3.3  -  Google Apps Script backend
+ *  (v3.3: BILLS are read without the forced JSON format. It made the AI get
+ *   stuck in the vendor name - a 15-bill PDF came back as ONE bill. Without
+ *   it: 15/15, and single bills read better too. Cards unchanged.)
  *  (v3.2: the Gemini key moved out of this file into Script Properties, so
  *   pasting a new Code.gs can no longer wipe it. No key set -> uploads are
  *   refused BEFORE anything is saved and the photo stays on the phone for
@@ -84,8 +87,14 @@ var GEMINI_TEMP = 1.0;
 // BILLS only. Cards were never benchmarked on 3.6 and would share the bills'
 // 20-a-day allowance, so they keep exactly the v2.x setup (2.5, rising
 // temperature on a recitation retry) until they get their own benchmark.
+// v3.3: bills are read WITHOUT the forced JSON format (schema: false). With it, both
+// models got stuck in the vendor name on a 15-bill PDF (3.6: 1 bill of 15; 2.5: 0,
+// looped); without it both read 15/15 with every total right, and 3.6 on the 5
+// single bills went 58 -> 77 fields right, 8/10 -> 10/10 totals (2026-09-21).
+// The prompt still asks for a JSON array and parseInvoices_ reads it either way.
 var BILL_AI   = { models: [GEMINI_MODEL, GEMINI_BACKUP_MODEL],
-                  temps: [GEMINI_TEMP, GEMINI_TEMP, GEMINI_TEMP], rescueTemp: GEMINI_TEMP };
+                  temps: [GEMINI_TEMP, GEMINI_TEMP, GEMINI_TEMP], rescueTemp: GEMINI_TEMP,
+                  schema: false };
 var LEGACY_AI = { models: ["gemini-2.5-flash"], temps: [0, 0.4, 0.8], rescueTemp: 0.2 };
 
 // ===================================================================
@@ -463,7 +472,7 @@ function processUpload_(modeKey, payload) {
     for (var at = 0; at < ai.temps.length; at++) {
       g    = callGemini_(parts, promptToUse, arraySchema_(M.fieldKeys), ai, ai.temps[at]);
       raw  = g.text;
-      list = tagModel_(parseInvoices_(raw), g, ai);
+      list = tagModel_(parseInvoices_(raw, M.fieldKeys), g, ai);
       if (list && list.length) {
         if (!overflowed_(M, list)) break;
         if (keep) break;              // ran on twice - stop spending the allowance
@@ -664,11 +673,14 @@ function callGemini_(parts, prompt, schema, ai, temp) {
     generationConfig: {
       temperature: temp,
       maxOutputTokens: 16384,                   // room for a PDF holding many bills
-      thinkingConfig: { thinkingBudget: 0 },    // straight to the answer
-      responseMimeType: "application/json",     // Gemini must reply pure JSON
-      responseSchema: schema                    // ...matching this exact shape
+      thinkingConfig: { thinkingBudget: 0 }     // straight to the answer
     }
   };
+  // Cards keep the forced format (not benchmarked without it); bills don't - v3.3.
+  if (ai.schema !== false) {
+    body.generationConfig.responseMimeType = "application/json";   // pure JSON...
+    body.generationConfig.responseSchema   = schema;               // ...in this exact shape
+  }
   var hasBackup = ai.models.length > 1;
   var models = (mainOut_ && hasBackup) ? ai.models.slice(1) : ai.models;
   var perDay = 0, last = null;
@@ -819,7 +831,7 @@ function tryOcrRescue_(M, imgs, promptToUse) {
       + " the photo(s). Read the same fields from this text (it may contain OCR"
       + " mistakes - fix obvious ones like 0/O or 1/l):\n\n" + joined;
     var g = callGemini_([], textPrompt, arraySchema_(M.fieldKeys), M.ai, M.ai.rescueTemp);
-    var list = tagModel_(parseInvoices_(g.text), g, M.ai);
+    var list = tagModel_(parseInvoices_(g.text, M.fieldKeys), g, M.ai);
     if (!list || !list.length) return null;
     for (var n = 0; n < list.length; n++) list[n]._src = "ocr";  // shows in AI Raw so the office knows
     return { list: list, raw: g.text };
@@ -890,26 +902,42 @@ function parseJson_(txt) {
 
 // Pull a list of bill objects out of Gemini's reply.
 // Prefers a JSON array; falls back to a single object wrapped in a list.
-// (Kept as a safety net even though enforced-JSON makes failures rare.)
-function parseInvoices_(txt) {
+// v3.3: bills reply free-form, so a reply can carry prose - and a {...} aside in
+// that prose is not a bill. With `keys` (the mode's field names), an object only
+// counts if it has at least one of them; otherwise it would become a blank row.
+// Names compare loosely (case, _ and spaces ignored): a bill that came back as
+// "Invoice_No" must still become a (flagged) row - never silently vanish.
+function normKey_(k) { return String(k).toLowerCase().replace(/[^a-z0-9]/g, ""); }
+function isRecord_(o, keys) {
+  if (!o || typeof o !== "object") return false;
+  if (!keys || !keys.length) return true;
+  var want = {};
+  for (var i = 0; i < keys.length; i++) want[normKey_(keys[i])] = true;
+  for (var k in o) {
+    if (Object.prototype.hasOwnProperty.call(o, k) && want[normKey_(k)]) return true;
+  }
+  return false;
+}
+function parseInvoices_(txt, keys) {
   if (!txt) return null;
   var s = String(txt);
+  var keep = function (o) { return isRecord_(o, keys); };
   var a = s.match(/\[[\s\S]*\]/);
   if (a) {
     try {
       var arr = JSON.parse(a[0]);
       if (Object.prototype.toString.call(arr) === "[object Array]") {
-        var clean = arr.filter(function (o) { return o && typeof o === "object"; });
+        var clean = arr.filter(keep);
         if (clean.length) return clean;
       }
     } catch (e) { /* fall through to salvage */ }
   }
   // Salvage: if the array was cut off (MAX_TOKENS), recover every COMPLETE
   // {...} object we did receive, so a long read still returns partial rows.
-  var objs = salvageObjects_(s);
+  var objs = salvageObjects_(s).filter(keep);
   if (objs.length) return objs;
   var one = parseJson_(s);
-  return one ? [one] : null;
+  return keep(one) ? [one] : null;
 }
 
 // Scan text for complete top-level {...} objects (brace-balanced, string-aware)

@@ -8,7 +8,9 @@ seconds + tokens per bill.
 Mirrors production on purpose:
   - PROMPT and FIELD_MAP are parsed out of Code.gs at run time (can never drift).
     Default = the working-tree Code.gs (what ships next); --code-rev HEAD = last commit.
-  - request body = callGemini_(): maxOutputTokens 16384, JSON array schema
+  - request body = callGemini_(): maxOutputTokens 16384, JSON array schema.
+    v3.3+: BILLS go WITHOUT the schema - pass --no-schema to match production
+    (with it, a 15-bill PDF came back as 1 bill; 2026-09-21)
   - reply parsing = parseInvoices_() incl. salvageObjects_() (recovers the complete
     objects from a reply cut off at MAX_TOKENS - production writes those as rows)
   - the RECITATION retry ladder: temperatures 0, 0.4, 0.8 while nothing parses
@@ -159,8 +161,15 @@ def salvage_objects(s):
     return out
 
 
-def parse_invoices(txt):
-    """Port of parseInvoices_: returns (list or None, how) - how = array|salvage|object|none."""
+def parse_invoices(txt, keys=None):
+    """Port of parseInvoices_: returns (list or None, how) - how = array|salvage|object|none.
+    keys = the mode's field names (v3.3 isRecord_): an object without any of them is prose, not a bill."""
+    def nk(k):  # normKey_: case, _ and spaces ignored
+        return re.sub(r"[^a-z0-9]", "", str(k).lower())
+    want = {nk(k) for k in (keys or [])}
+
+    def rec(o):
+        return isinstance(o, dict) and (not keys or any(nk(k) in want for k in o))
     if not txt:
         return None, "none"
     s = str(txt)
@@ -169,19 +178,19 @@ def parse_invoices(txt):
         try:
             arr = _json_parse(a.group(0))
             if isinstance(arr, list):
-                clean = [o for o in arr if isinstance(o, dict)]
+                clean = [o for o in arr if rec(o)]
                 if clean:
                     return clean, "array"
         except ValueError:
             pass
-    objs = [o for o in salvage_objects(s) if isinstance(o, dict)]
+    objs = [o for o in salvage_objects(s) if rec(o)]
     if objs:
         return objs, "salvage"
     m = re.search(r"\{[\s\S]*\}", s)
     if m:
         try:
             one = _json_parse(m.group(0))
-            if isinstance(one, dict):
+            if rec(one):
                 return [one], "object"
         except ValueError:
             pass
@@ -279,7 +288,7 @@ def same(key, want, got):
 
 def score_reply(raw, field_map, want):
     """Score one reply the way the office would see it: every object = a row; keep the best."""
-    lst, how = parse_invoices(raw)
+    lst, how = parse_invoices(raw, list(field_map))
     scored = [k for k in KEYS if norm(want.get(k))]
     best = None
     for obj in lst or []:
@@ -410,8 +419,9 @@ def cmd_bench(args):
                 parts = [{"text": prompt}, {"inline_data": {"mime_type": "image/jpeg", "data": images[src]}}]
                 attempts, secs = [], 0.0
                 for temp in temps:                        # Code.gs recitation ladder
-                    gen = {"temperature": temp, "maxOutputTokens": 16384,
-                           "responseMimeType": "application/json", "responseSchema": schema}
+                    gen = {"temperature": temp, "maxOutputTokens": 16384}
+                    if not args.no_schema:            # 2026-09-21: the schema broke multi-bill PDFs
+                        gen.update({"responseMimeType": "application/json", "responseSchema": schema})
                     if tc:
                         gen["thinkingConfig"] = tc
                     r = call(model, key, parts, gen)
@@ -480,6 +490,8 @@ def cmd_selftest(_args):
     # production order: salvage runs before the single-object fallback, so it catches this
     check("bare object becomes 1 row", parse_invoices('{"total":"5"}') == ([{"total": "5"}], "salvage"))
     check("garbage returns nothing", parse_invoices("no json here") == (None, "none"))
+    check("NEGATIVE: a prose aside is not a bill (v3.3)",
+          parse_invoices('See [p1]\n{"note":"x"}\n{"total":"5"}', ["total"]) == ([{"total": "5"}], "salvage"))
     s = score_reply(full, fm, want)
     check("correct reply scores 3/3", s["hits"] == 3 and s["total_ok"])
     s = score_reply(cut, fm, want)
@@ -514,6 +526,8 @@ def main():
     b.add_argument("--out", help="JSONL detail file (holds bill values - keep it OUT of the repo)")
     b.add_argument("--code-rev", help="read Code.gs from this git revision instead of the working tree")
     b.add_argument("--code-file", help="read a Code.gs copy (e.g. a prompt variant in a scratch folder)")
+    b.add_argument("--no-schema", action="store_true",
+                   help="free-form reply: no responseMimeType/responseSchema (tag the config #noschema)")
     rs = sub.add_parser("rescore")
     rs.add_argument("jsonl", nargs="+", help="one or more JSONL files, scored together")
     rs.add_argument("--code-rev")

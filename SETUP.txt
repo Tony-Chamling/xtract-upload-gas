@@ -116,6 +116,31 @@ UPDATING TO v3.2  (the key moves out of Code.gs - do it in THIS order)
 From now on an update is just: paste both files, Deploy a new version.
 
 ------------------------------------------------------------------
+UPDATING TO v3.3  (multi-bill PDFs work again)
+------------------------------------------------------------------
+v3.3 carries v3.1 (checklist gone) and v3.2 (key moves out of Code.gs).
+From v3.0 (live on 2026-09-21) go straight to v3.3, in THIS order:
+1. BEFORE pasting anything: in the editor's Code.gs, find the line
+   var GEMINI_API_KEY = "...";  and copy the key between the quotes.
+   (Your desktop VendorInvoices\config.txt holds the same key.)
+2. Put it in Script Properties - Step 3 above, points 1-4.
+3. Paste BOTH files fully (Code.gs and Index). Save.
+4. Run testGeminiKey (Step 3, point 5) - it must say OK. If Google
+   asks for permission here, Allow (better here than on the phones).
+5. Deploy -> Manage deployments -> edit (pencil) -> Version: New -> Deploy.
+PROOF - paste each result to Claude:
+6. Ctrl+U on the /exec link: line 6 must say v3.3.
+7. Upload "VKA DEVELOPERS JUNE BILL.pdf" (D:\Download) ONCE.
+   Expected: the app says it found 15 bills, and 15 new rows appear -
+   all marked "Possible duplicate" (they are already in the sheet from
+   June, so that is the duplicate check working). Then delete those 15
+   test rows.
+8. Send ONE ordinary single bill and paste its row, AI Raw included.
+Then tell the office multi-bill PDFs are fine again.
+Same columns, same permissions expected, cards untouched.
+Already on v3.2? Skip 1, 2 and 4.
+
+------------------------------------------------------------------
 IF SOMETHING LOOKS WRONG (easy debugging)
 ------------------------------------------------------------------
 * The phone says "The app's AI key is not set up yet" -> Script Properties
@@ -131,6 +156,8 @@ IF SOMETHING LOOKS WRONG (easy debugging)
 * "Sheet is busy" -> two phones sent at the same instant; just Retry.
 
 MULTIPLE BILLS IN ONE PDF:
+(Before v3.3 this was BROKEN: a 15-bill PDF came back as 1 bill. Until
+v3.3 is live, send one bill per upload.)
 A PDF with several SEPARATE bills makes several rows (one per bill),
 all sharing the same Photo Link, with IDs like X-...-01, X-...-02.
 The app tells the sender how many it found - always check that the

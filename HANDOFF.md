@@ -62,7 +62,7 @@ speed bump for site staff, not real security — don't treat it as one.
 
 ---
 
-## Deployment state — v3.0 deployed 2026-09-19, NOT yet proven by a real bill; v3.1 + v3.2 built, not deployed
+## Deployment state — v3.0 LIVE (multi-bill PDFs broken, see 2026-09-21 below); v3.1 + v3.2 + v3.3 built, not deployed
 
 **What actually happened on 2026-09-19 (correcting an earlier entry here):** a first report
 said "line 6 says v3.0, test bill tagged 2.5" — WRONG: Tony then pasted the editor's Code.gs
@@ -74,6 +74,38 @@ mock: every value lands under the right header (N1 said "Vendor Phone 1" twice �
 **Still unseen:** a real bill's row through the live app. Ask Tony to PASTE the row (not
 describe it) — AI Raw with no `_model` tag = 3.6 read it on the live key.
 **Lesson:** a multiple-choice "what did you see" invites a guess; ask for the pasted text.
+
+**2026-09-21 real upload — 3.6 DID read on the live key, and the read was BAD (row 35).**
+Tony re-sent `VKA DEVELOPERS JUNE BILL.pdf` (Drive: same name, same 638,000 bytes as the
+June file that gave 15 correct KAMALA IRON STORES rows on 2.5). Upload `X-260921-104717-79`
+at 10:47 IST. Result: **ONE row, not 15.** AI Raw has no `_model` tag (3.6 read it), only
+`date`, `invoice_no` and a run-on `vendor_name` ("KAMALA IRON STORES散文 Focus Group string
+value check ... strictly."); every other field blank. The run-on guard fired as designed
+(re-read once, cut to 100 chars), but: (a) 14 of 15 bills were silently missing, with only
+"Check …" shown; (b) the cut name defeated the duplicate check (KIS/26-27/01339 was already
+in the sheet from June); (c) the cut keeps junk when the run-on has no line break.
+**Unexplained:** the cut vendor text sits in 7 cells, B–H (Uploaded At → Vendor Name). The
+v3.0 code can't write that (one `setValues`, one value per column; v3.0→v3.2 diff doesn't
+touch the bill row). The sheet was last modified at 11:13 IST, 26 min after the write, which
+fits an overwrite by hand (one copied cell pasted onto a selected B:H fills them all) but
+proves nothing. **Decisive check:** right-click B35 → Show edit history. Pending.
+
+**Cause found 2026-09-21 — it is the FORCED JSON FORMAT, not the model.** Same PDF, sent
+from this PC with each version's exact prompt + settings (6 reads, script + JSONL in that
+session's scratchpad, not the repo; totals checked against the 15 June rows):
+
+| setup | bills found | totals right | vendor name |
+|---|---|---|---|
+| v3.0 live: 3.6 @ 1.0 + `responseSchema` (×2) | 1/15, 1/15 | 0/15 | ran on (136, 777 chars), then STOP |
+| v2.x: 2.5 @ 0 + `responseSchema` (×2) | 0/15, 0/15 | 0/15 | looped letterhead → MAX_TOKENS, 108 s / 75 s |
+| July `c926b8b`: 2.5 @ 0, NO schema, its prompt | **15/15** | **15/15** | clean, 35 s |
+| v3.0 prompt: 3.6 @ 1.0, NO schema | **15/15** | **15/15** | clean, 27 s |
+
+`responseMimeType` + `responseSchema` arrived in v2.0 (`b9e5124`, 2026-07-14), so multi-bill
+PDFs have probably been broken on EVERY version since then; the office's only multi-bill
+uploads (24 June) predate it. **Single bills re-benched without it (same day):** 58 → 77
+right, 8/10 → 10/10 totals, and B2's run-on gone — so the schema caused those too. → v3.3.
+**Interim rule (Tony, 2026-09-21):** ONE bill per upload until v3.3 is live; lift it when announcing.
 
 **Keys:** the bench key (`VendorInvoices\config.txt`) and the live key are in the SAME Google
 project — confirmed, they were the same key until the rotation; both desktop `config.txt`
@@ -143,52 +175,45 @@ one who can re-shoot a bill or stop a double-send, so they must be told, not jus
 
 ---
 
-## v2.6 (committed in `f0ad803`) — one photo link per upload, not per row
+## v2.6 + v2.7 — rules kept here, proof in HANDOFF-ARCHIVE.md
 
-Every row of a multi-line upload used to carry the **same** photo link — 20 line items
-meant the same URL in 20 cells. Now only the **first** line item gets it; the rest are
-blank. All three `row:` builders already receive `n` (the line-item index), so it is
-`(n === 0) ? ctx.photoLink : ""` in each.
-
-`errorRow:` builders **keep** their link unconditionally — an error is always exactly one
-row, and that photo is the only thing to go back to.
-
-Safe because rows of one upload are still tied together by their shared ID prefix
-(`X-…-01/-02`, `CL-…-01/-02`, `V-…-01/-02`), so nothing loses traceability even if the
-sheet is sorted or filtered. `markDuplicates_` keys on Invoice No./Vendor (bill) and
-Company/Contact (card) — never on the link — so the duplicate guard is unaffected.
-
-**What this does and doesn't buy:** the sheet gets much lighter and far more readable
-(thousands of duplicate hyperlink cells are real weight in Sheets). It does **not**
-meaningfully speed up an upload — a URL is a short string, and the round-trip is
-dominated by Gemini plus `markDuplicates_`'s full-history read. See the note below.
-
-Tests: `npm test` 35/35 (A6 renamed and inverted — it used to *pin* the shared link;
-A9 gained the same assertion for checklist). `npm run test:frontend` 23/23, untouched.
-
-### Why "the common engine is slow" — and why splitting it is the wrong fix
-
-Recurring request: give each of the three sheets its own script. **Don't.** Nothing
-expensive is shared between the modes — each request already touches only its own sheet —
-so a split buys ~0 seconds while costing three deployments, three `/exec` URLs and three
-key rotations. Fixed in v2.7 below instead.
-
-The one real shared cost was `LockService.getScriptLock()`, which is script-*wide*: a Bill
-upload's duplicate scan blocked a **Checklist** write even though they are different
-spreadsheets. The checklist sheet has no `dup:` config of its own, so it was queueing
-behind work it never asked for.
-
-**The immovable ~60%** is the Gemini call, 4–9s. Apps Script has no background jobs, so
-there is no way to return to the phone before it finishes. Photo shrinking is already done
-client-side (1600px / q0.72 in `Index.html`), `thinkingBudget` is already 0, all photos go
-in ONE request, and the write is already a single batched `setValues`. Those levers are
-pulled — don't "discover" them again.
-
-Still open if it ever needs to be faster: append via the Sheets REST API instead of
-`openById` + `setValues` (~1s), and `CONCURRENCY` 2→4 in `Index.html` (2× on batches, but
-only on a paid Gemini tier — free tier is ~10 req/min). Both were offered and not taken up.
+- **Photo link on the FIRST line item only** (`(n === 0) ? ctx.photoLink : ""`);
+  `errorRow:` builders always keep it. An upload's rows stay tied by the ID prefix
+  (`X-…-01/-02`), and the duplicate guard never keys on the link.
+- **Duplicate scan reads only the key-column span, but FULL history.** Never add a
+  row cap — losing year-old duplicates is a product call, not a tuning knob. C11/C12
+  pin the read's width (C5/C9 pass either way).
+- **Don't split the engine into one script per sheet** — ~0 s gained for three
+  deployments, URLs and keys. The Gemini call is ~60% of an upload; photo shrink,
+  `thinkingBudget: 0`, one request and one `setValues` are already done.
 
 ---
+
+## v3.3 (built 2026-09-21, NOT deployed) — bills read without the forced JSON format
+
+**What:** `BILL_AI.schema = false` → `callGemini_` leaves out `responseMimeType` +
+`responseSchema` for bills (main model, backup, run-on re-read and OCR rescue all go
+through it). Cards keep both (`LEGACY_AI` has no `schema` key → still forced) — not
+benchmarked free-form. The prompt already asks for a JSON array and `parseInvoices_`
+already strips fences / salvages objects, so nothing else changed: same prompt (checked
+identical to v3.0's), columns, permissions. Evidence table: "Deployment state" above.
+**Why the bench missed it:** the 2026-09-19 bench had 5 SINGLE bills; the failure only
+shows on a multi-bill file. Any future model/format bench must include
+`D:\Download\VKA DEVELOPERS JUNE BILL.pdf` (15 bills; truth = the 15 June KAMALA IRON
+STORES rows in the sheet). `bench_gemini.py bench --no-schema` mirrors v3.3 for bills.
+**Speed:** single bills median 5.4 s → 7.4 s, one 118 s read with a normal-length reply
+(Google-side; the same bill took 23 s the run before). Watch for it; not a blocker.
+**Untested:** the 2.5 BACKUP reading single bills free-form (only the PDF on 2.5@0).
+**Tester round 1 SHOULD-FIX, fixed:** free-form prose can hold a `{...}` aside; salvage made
+it a blank FIRST row (phone showed it). `isRecord_`: ≥1 field key, names compared loosely so a
+re-cased bill stays a LOUD flagged row, never silently dropped (round 2 note; H7–H10).
+**Tests:** logic 75 → **85** (section H, `test/run_l2_v8.js`; B1 now pins CARDS). 6/6 breaks caught.
+**Tester rounds 2+3 clean. Veteran (2026-09-21): signed off WITH CONDITIONS** — the 15/15 came
+via urllib from this PC, not UrlFetchApp (ledger F-E; bench missed multi-bill = F-J). Tony pastes:
+C1 Ctrl+U line 6 = v3.3 · C2 June PDF via the LIVE app → 15 new rows ("Possible duplicate";
+then delete them) · C3 one real single bill's row + AI Raw. **Tony chose ONE bundled deploy**
+(v3.0 → v3.3, carrying v3.1+v3.2; veteran's advice, live data loss); its "not separable" reason was wrong
+(git has `14b070c` v3.1, `b10932f` v3.2) — each change fails loudly on its own. Rollback = v3.2.
 
 ## v3.2 (built 2026-09-19, NOT deployed) — Gemini key in Script Properties
 
@@ -386,30 +411,6 @@ updated. Existing rows get blank new columns — nothing back-filled.
 
 ---
 
-## v2.7 (`a0e7749`, live) — duplicate scan reads key columns only
-
-`markDuplicates_` read **every historical row × every column** on every upload, inside the
-lock. At 3,000 bills × 18 columns that is 54,000 cells pulled to check one invoice number,
-and it grew forever.
-
-Now it reads only the span covering the mode's key columns — **bills 2 of 18 columns, cards
-5 of 20** (Company Name..Contact Person are not adjacent, so it is a span, not two reads).
-
-**Full history is still scanned, so nothing stops being detected.** An earlier plan to also
-cap the scan at the last ~800 rows was dropped precisely because it *would* have lost
-coverage — a bill duplicated from a year ago would stop being flagged. Column-narrowing is
-a free ~9× on bills with no such trade-off. Don't reintroduce the row cap without deciding
-that losing old-duplicate detection is acceptable; that is a product call, not a tuning knob.
-
-`keyOf` gained an `offset` argument because the slice no longer starts at column 1 — pass
-`lo` for rows read from the sheet, `0` for newly built rows.
-
-Tests: 37/37 (C11/C12 new). They pin the *width and start column of the read*, not just the
-answer, because C5/C9 pass either way — a silent revert to reading every column is invisible
-to them. Verified by mutation: restoring the old `getRange` makes exactly C11 and C12 fail.
-
----
-
 ## Architecture
 
 | Piece | File | Notes |
@@ -457,7 +458,7 @@ duplicate guard (`markDuplicates_`), GSTIN checksum + total sanity flags
 ```bash
 npm test
 ```
-75/75 logic checks (`run_l2.js --v2 … --v7`).
+85/85 logic checks (`run_l2.js --v2 … --v8`).
 
 ```bash
 npm run test:frontend
