@@ -11,8 +11,8 @@ assume no memory file, no prior chat.
 `github.com/Tony-Chamling/xtract-upload-gas` (private).
 
 **What it is:** site staff photograph a bill on their phone → Google Apps Script web
-app → Gemini reads it → a row lands in a Google Sheet. Two modes in one app
-(Bill / Card), each writing to its **own** Sheet. Checklist mode was retired in v3.1.
+app → Gemini reads it → a row lands in a Google Sheet. Two modes (Bill / Card); live v3.3
+writes cards to their own Sheet, v3.4 (built) moves them to a tab of the bills file.
 
 ---
 
@@ -25,7 +25,7 @@ app → Gemini reads it → a row lands in a Google Sheet. Two modes in one app
 What is **committed** there is a placeholder (`PASTE-YOUR-EXEC-URL-HERE`); what is **on
 disk** is the real URL. The secret lives on Tony's PC and never in git.
 
-### 🔑 The Gemini key lives in Script Properties (v3.2, built 2026-09-19)
+### 🔑 The Gemini key lives in Script Properties (LIVE since 2026-09-21)
 
 **v3.2 and later:** the key is the Script Property `GEMINI_API_KEY` (editor → Project
 Settings → Script Properties). `Code.gs` has **no key line at all**, so pasting it can't wipe
@@ -36,11 +36,9 @@ the photo for Retry. `testGeminiKey()` (run from the editor) checks the key agai
 Google's free model list and never prints it. `hideKey_()` strips the key out of any error
 sent to the phone, because a network error can quote the request URL.
 
-**Until v3.2 is deployed, the OLD trap is still live:** v3.0/v3.1 read the key from a
-`var GEMINI_API_KEY` line typed into the editor, and pasting any older `Code.gs` wipes it.
-The one-time switch-over is in SETUP.txt "UPDATING TO v3.2": copy the key out of the
-editor line FIRST, put it in Script Properties, then paste. Script Properties are shared by
-every version and deployment of the project, so setting the property early harms nothing.
+**Switched over 2026-09-21** (the property sits next to PHOTO_/CARD_/CHECKLIST_FOLDER_ID —
+never delete those). The old trap only returns on a rollback to v3.0/v3.1: those read the
+key from a `var GEMINI_API_KEY` line, so it would have to be retyped into the editor.
 
 Verified 2026-07-25 — **a key has never been committed. Keep it that way.** To re-check:
 
@@ -105,7 +103,7 @@ session's scratchpad, not the repo; totals checked against the 15 June rows):
 PDFs have probably been broken on EVERY version since then; the office's only multi-bill
 uploads (24 June) predate it. **Single bills re-benched without it (same day):** 58 → 77
 right, 8/10 → 10/10 totals, and B2's run-on gone — so the schema caused those too. → v3.3.
-**Interim rule (Tony, 2026-09-21):** ONE bill per upload until v3.3 is live; lift it when announcing.
+**Interim rule (Tony, 2026-09-21):** ONE bill per upload until v3.3's C2 passes; lift it then.
 
 **Keys:** the bench key (`VendorInvoices\config.txt`) and the live key are in the SAME Google
 project — confirmed, they were the same key until the rotation; both desktop `config.txt`
@@ -121,9 +119,8 @@ The only file that stays dirty on purpose is `pwa-shell/config.js` (see above).
 **Previous live state:** v2.8, confirmed working by Tony on 2026-07-26 — a real upload went
 through end to end (covers v2.5 amber flags, v2.6 photo link on first line item, v2.7
 narrowed duplicate scan, v2.8 Upload button in checklist mode). Before that, v2.4
-(`6d7e3ae`, 2026-07-25). **Rolling back:** go to v2.9 (`b64e2e4`) — it fits the sheet as
-it is now (5 columns at L:P). NOT to v2.8: it has no header guard and writes by position,
-so Bank Name would land under Vendor MSME ID with no error.
+(`6d7e3ae`, 2026-07-25). **Rolling back:** from v3.3 → v3.2 (`b10932f`), no key retype.
+Never to v2.8: it has no header guard and writes by position (columns moved in v2.9).
 
 Don't trust a claim in this section without re-running the check below — it has gone stale
 twice by recording an assumption as fact, which is why the wording above says what was
@@ -189,7 +186,22 @@ one who can re-shoot a bill or stop a double-send, so they must be told, not jus
 
 ---
 
-## v3.3 (built 2026-09-21, NOT deployed) — bills read without the forced JSON format
+## v3.4 (built 2026-09-21, NOT deployed — only after v3.3's C2/C3) — cards in the bills file
+
+**Why:** Tony, 2026-09-21: "I want one file to check bills and vendors" (shape-first bet:
+one sitting; baseline = 3 cards ever, all his July tests). **What:** `CARD_SHEET_ID = SHEET_ID`
+— cards write to tab "Vendor Directory" in "Xtract Invoice Uploads"; the app makes the tab
+and its 20 headers on the first card. Card reading unchanged (2.5, forced format). Both files
+are private to mis@ today; if the bills file is ever shared, vendor contacts go with it (no
+tab-level locks in Sheets). **Tester SHOULD-FIX, fixed:** cards had no header anchors, so a
+reordered tab wrote phones under Email silently → `anchors: Company Name, Mobile 1, Status`
+(unrenamed in the live old tab). **Tests:** 85 → **91** (section I; NEGATIVEs: old file never
+opened, reordered tab refused); 8/8 breaks caught. **Deploy + proof:** SETUP "UPDATING TO v3.4".
+**Veteran (2026-09-21): NOT signed off YET — timing only, no code defect.** Deploy only after
+v3.3's C2/C3 pass (else a failure mixes bill reading with card moving). Then Tony pastes: one
+live card row from "Vendor Directory" + a bill still landing in "Uploads" the same session.
+
+## v3.3 (LIVE 2026-09-21 ~18:00; C2/C3 pending) — bills read without the forced JSON format
 
 **What:** `BILL_AI.schema = false` → `callGemini_` leaves out `responseMimeType` +
 `responseSchema` for bills (main model, backup, run-on re-read and OCR rescue all go
@@ -215,15 +227,11 @@ via the LIVE app → 15 new rows ("Possible duplicate"; delete them) · C3 one s
 **Tony chose ONE bundled deploy** v3.0 → v3.3 (veteran's advice; its "not separable" reason was
 wrong — git has `14b070c` v3.1, `b10932f` v3.2 — but each change fails loudly). Rollback = v3.2.
 
-## v3.2 (built 2026-09-19, NOT deployed) — Gemini key in Script Properties
+## v3.2 (built 2026-09-19; LIVE 2026-09-21 inside the v3.3 bundle) — Gemini key in Script Properties
 
 **Why:** every deploy, pasting `Code.gs` wiped the key line, and forgetting to retype it
-made every read fail on good photos. **What:** see the key section at the top. Server only;
-`Index.html` changed only its line-6 marker. **Deploy order (one unproven change at a
-time — the v3.1 veteran condition; it is NOT a ledger class, see below):** v3.0 proven → v3.1 deployed and proven → then v3.2, using
-SETUP.txt "UPDATING TO v3.2". Its steps 1–2 (copy the key into Script Properties) can be
-done any time, because older versions ignore the property. **Proof after deploy:**
-`testGeminiKey` says OK in the editor, Ctrl+U line 6 = v3.2, one real bill pasted.
+made every read fail on good photos. **What:** see the key section at the top. Server only.
+Deployed in the v3.0 → v3.3 bundle (Tony's choice, veteran's advice), not on its own.
 **Tester round 1: no BLOCKING.** SHOULD-FIX "`testGeminiKey` has no PIN check" was
 **accepted as a known exposure, not fixed.** Anyone with the page can call it: they learn
 whether the key works, its length and the model list, never the key, and each call spends
@@ -233,9 +241,8 @@ trap). `processInvoice` behind a committed 4-digit PIN is the bigger door anyway
 **Veteran: NOT signed off yet: 4 conditions, each closed only by Tony PASTING the evidence.**
 Ledger F-J/F-C: the 75 tests run against a Script Properties mock written by the same author
 as `geminiKey_()`, so they prove the logic hangs together, not real Apps Script behaviour.
-F-E: the new-permission hang. **C1** the exact `testGeminiKey` log line after the property
-is set. **C2** what a fresh open of `/exec` shows after deploying (the app, or a consent
-screen). **C3** Ctrl+U line 6 = v3.2. **C4** one real bill's row, including AI Raw.
+F-E: the new-permission hang. **C1 DONE** (testGeminiKey OK 17:56:59, 2026-09-21) · **C2 DONE**
+(fresh /exec: no consent screen) · **C3 DONE** (no Checklist button) · **C4** = v3.3's C3, pending.
 **Refused (no-gos of the bet):** moving `CREW_PIN` to properties (pasting doesn't wipe it:
 the real PIN is the committed value), sending the key in a header instead of the URL, any
 prompt / model / column / UI change. **Tests:** logic 64 → **75** (G1–G11);
@@ -243,7 +250,7 @@ prompt / model / column / UI change. **Tests:** logic 64 → **75** (G1–G11);
 
 ---
 
-## v3.1 (built 2026-09-19, NOT deployed) — checklist mode retired
+## v3.1 (LIVE 2026-09-21 inside the v3.3 bundle) — checklist mode retired
 
 **Why:** Tony, 2026-09-19: "We are not feeding the checklist any more. Please remove the
 codes." **What:** the phone shows Bill and Card only; `setMode` ignores an unknown mode;
@@ -421,9 +428,10 @@ updated. Existing rows get blank new columns — nothing back-filled.
 | Tests | `test/` | `run_l2*.js` logic tests + `run_l3_dom.js` DOM tests (jsdom) |
 | Launchers | `Start Xtract Upload.bat`, `Make Desktop Icon.bat` | desktop shortcuts, `xtract.ico` |
 
-**Two Sheets, one app** — `SHEET_ID` (Bill) and `CARD_SHEET_ID`, resolved per-mode by
-`resolveSheetId_()`. A blank Card ID falls back to the Bills sheet so nothing crashes, but
-**the plan is separate sheets** — don't "simplify" to one. (The old Checklist sheet still
+**One file, two tabs (v3.4, Tony 2026-09-21: "one file to check bills and vendors")** —
+`CARD_SHEET_ID = SHEET_ID`: bills → tab "Uploads", cards → tab "Vendor Directory" (created
+with headers on the first card). This REVERSES the July "separate sheets" plan on purpose; the
+old "Vendor Database" file (3 July test cards) is left unwritten. (The old Checklist sheet still
 exists, untouched, since v3.1.) Bills tab layout is `HEADERS` in `Code.gs`, who/when/status
 first, deliberately.
 
@@ -436,20 +444,10 @@ them ("total is never a phone number/pincode/GSTIN", "PAN derives from GSTIN cha
 
 ---
 
-## What v2.4 added
+## v2.4 and earlier — proof in HANDOFF-ARCHIVE.md
 
-- **Recitation auto-retry ladder** — Gemini sometimes refuses with a recitation block.
-  Retries (3 tries in all) instead of failing the upload, with rising temperature
-  0 → 0.4 → 0.8 — still true for cards; since v3.0 BILLS try at 1.0 every
-  time (Gemini 3 loops below 1.0).
-- **Drive-OCR rescue lane** (`tryOcrRescue_` / `driveOcrText_`) — if the vision read
-  fails, the image goes through Drive's OCR and the text is re-parsed.
-- **2-at-a-time sending** (`CONCURRENCY = 2`) — was serial; faster without tripping quota.
-- Desktop launcher + icon.
-
-Earlier: v2.1 several photos per record (front+back merge), v2.2/2.3 PWA shell,
-duplicate guard (`markDuplicates_`), GSTIN checksum + total sanity flags
-(`gstinLooksValid_`), `#ERROR`-proof cells (`safeCell_`).
+Recitation retry ladder (cards 0/0.4/0.8; bills 1.0 since v3.0), Drive-OCR rescue
+(`tryOcrRescue_`), `CONCURRENCY = 2`, duplicate guard, GSTIN/total flags, `safeCell_`.
 
 ---
 
@@ -458,7 +456,7 @@ duplicate guard (`markDuplicates_`), GSTIN checksum + total sanity flags
 ```bash
 npm test
 ```
-85/85 logic checks (`run_l2.js --v2 … --v8`).
+91/91 logic checks (`run_l2.js --v2 … --v9`).
 
 ```bash
 npm run test:frontend

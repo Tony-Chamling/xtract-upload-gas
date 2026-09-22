@@ -135,3 +135,22 @@ answer, because C5/C9 pass either way — a silent revert to reading every colum
 to them. Verified by mutation: restoring the old `getRange` makes exactly C11 and C12 fail.
 
 ---
+
+---
+
+## What v2.4 added  *(archived 2026-09-21: HANDOFF over 500 lines; summary kept there)*
+
+- **Recitation auto-retry ladder** — Gemini sometimes refuses with a recitation block.
+  Retries (3 tries in all) instead of failing the upload, with rising temperature
+  0 → 0.4 → 0.8 — still true for cards; since v3.0 BILLS try at 1.0 every
+  time (Gemini 3 loops below 1.0).
+- **Drive-OCR rescue lane** (`tryOcrRescue_` / `driveOcrText_`) — if the vision read
+  fails, the image goes through Drive's OCR and the text is re-parsed.
+- **2-at-a-time sending** (`CONCURRENCY = 2`) — was serial; faster without tripping quota.
+- Desktop launcher + icon.
+
+Earlier: v2.1 several photos per record (front+back merge), v2.2/2.3 PWA shell,
+duplicate guard (`markDuplicates_`), GSTIN checksum + total sanity flags
+(`gstinLooksValid_`), `#ERROR`-proof cells (`safeCell_`).
+
+---

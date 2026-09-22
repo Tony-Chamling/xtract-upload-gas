@@ -10,9 +10,9 @@ Three things that matter before you touch anything:
   committed placeholder. Commit by naming files. Details in `HANDOFF.md`.
 - 🔑 **The Gemini key is NOT on disk.** From v3.2 it is the Script Property
   `GEMINI_API_KEY` (editor → Project Settings), and `Code.gs` has no key line, so a
-  paste can't wipe it. **Until v3.2 is deployed, the live v3.0 still keeps the key on a
-  line in the editor, and pasting any older `Code.gs` wipes it.** The switch-over
-  steps are in SETUP.txt "UPDATING TO v3.2". Never put a key in any file.
+  paste can't wipe it. **Live since 2026-09-21** (the property sits next to the
+  PHOTO_/CARD_/CHECKLIST_FOLDER_ID properties — never delete those). Only a rollback to
+  v3.0/v3.1 needs the key retyped into the editor. Never put a key in any file.
 - ⚠ **Check what is live before debugging a live symptom.** **v3.3 was deployed
   2026-09-21** (one bundle from v3.0: bills without the forced JSON format, checklist
   retired, key in Script Properties); the June-PDF and single-bill proofs are still open —
@@ -30,7 +30,7 @@ Three things that matter before you touch anything:
   the key), then **Deploy a NEW version**. Saving alone changes nothing on the live link.
 
 ## Commands (these exist — don't invent others)
-- `npm test` → 85/85 logic checks
+- `npm test` → 91/91 logic checks
 - `py tools/bench_gemini.py selftest` → offline check of the model benchmark. Its `bench`
   command SENDS bill photos to Google and spends the daily free quota — ask Tony first.
 - `npm run test:frontend` → 27/27 DOM checks (jsdom)

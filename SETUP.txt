@@ -142,6 +142,28 @@ Same columns, same permissions expected, cards untouched.
 Already on v3.2? Skip 1, 2 and 4.
 
 ------------------------------------------------------------------
+UPDATING TO v3.4  (vendor cards go into the bills file)
+------------------------------------------------------------------
+Only AFTER v3.3's two proofs (June PDF + one single bill) have passed.
+Optional, BEFORE step 1 - bring the 3 old cards along:
+   a. Open the "Vendor Database" sheet. Right-click its tab
+      "Vendor Directory" -> Copy to -> Existing spreadsheet ->
+      "Xtract Invoice Uploads".
+   b. In "Xtract Invoice Uploads", rename "Copy of Vendor Directory"
+      to exactly:  Vendor Directory
+   (Skip this and the app simply starts a fresh, empty tab.)
+1. Paste BOTH files fully (Code.gs and Index). Save.
+2. Deploy -> Manage deployments -> edit (pencil) -> Version: New -> Deploy.
+3. Proof: in the app pick Card, send ONE business card. In "Xtract
+   Invoice Uploads" the "Vendor Directory" tab now has that card as its
+   last row (and a header row if the tab was new). Paste the row to Claude.
+   Still see a tab called "Copy of Vendor Directory"? The rename in (b)
+   did not take - the old cards are in that tab, not with the new card.
+   If the phone says "The sheet's columns don't match", the copied tab's
+   columns are in a different order - tell Claude, nothing was written.
+The old "Vendor Database" sheet is no longer written to - keep it as an archive.
+
+------------------------------------------------------------------
 IF SOMETHING LOOKS WRONG (easy debugging)
 ------------------------------------------------------------------
 * The phone says "The app's AI key is not set up yet" -> Script Properties
@@ -155,6 +177,12 @@ IF SOMETHING LOOKS WRONG (easy debugging)
 * A red box saying "Something broke in the app itself" -> tap
   "Copy details" and send that text to the office / to Claude.
 * "Sheet is busy" -> two phones sent at the same instant; just Retry.
+* "The sheet's columns don't match" -> someone moved or renamed a key
+  header (the message names it and its column). Put it back; the photo
+  was saved, nothing was written. Key headers - both tabs: the first
+  column (Upload ID / Vendor ID) and Error; Uploads also: Vendor PAN,
+  Vendor MSME ID, Vendor Address, Bank Name; Vendor Directory also:
+  Company Name, Mobile 1, Status. Other headers can be renamed freely.
 
 MULTIPLE BILLS IN ONE PDF:
 (Before v3.3 this was BROKEN: a 15-bill PDF came back as 1 bill. Until

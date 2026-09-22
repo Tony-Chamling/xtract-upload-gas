@@ -1,5 +1,8 @@
 /**********************************************************************
- *  XTRACT UPLOAD v3.3  -  Google Apps Script backend
+ *  XTRACT UPLOAD v3.4  -  Google Apps Script backend
+ *  (v3.4: vendor CARDS are written into the bills file, in their own tab
+ *   "Vendor Directory", so bills and vendors are in one place. Nothing about
+ *   how cards or bills are read changed.)
  *  (v3.3: BILLS are read without the forced JSON format. It made the AI get
  *   stuck in the vendor name - a 15-bill PDF came back as ONE bill. Without
  *   it: 15/15, and single bills read better too. Cards unchanged.)
@@ -63,13 +66,15 @@
 //    -> Save. Then run testGeminiKey (function list, Run) - the log must say OK.
 //    (Older keys start with AIza...; keys made in 2026 look different - both work.)
 
-// 2) TWO separate Google Sheets - one per mode. Open each Sheet and copy
-//    the long ID from the address bar:
-//    docs.google.com/spreadsheets/d/THIS-LONG-PART-IS-THE-ID/edit
-//    (If you leave the Card ID blank, cards fall back to the Bills sheet,
-//     so nothing breaks - but the plan is 2 separate sheets.)
-var SHEET_ID           = "17ZlM2FyRx5LPGFhgHnNOXRnePFGwlfFUZDrgwmJXbI4";       // 📄 Bill
-var CARD_SHEET_ID      = "1TBd6GP5zAz0mKNmSwXZAw6l-A0HPz2OUIn_UKAGZpvA";      // 👤 Card
+// 2) The Google Sheet the app writes to. Open it and copy the long ID from
+//    the address bar:  docs.google.com/spreadsheets/d/THIS-LONG-PART-IS-THE-ID/edit
+//    v3.4: cards go into the SAME file as bills (Tony, 2026-09-21: one file to
+//    check bills and vendors) - bills in tab "Uploads", cards in tab "Vendor
+//    Directory", which the app creates with its header row on the first card.
+//    The old separate "Vendor Database" sheet (1TBd6GP5...) is no longer written
+//    to and is left as it is. To split them again, put that ID back here.
+var SHEET_ID           = "17ZlM2FyRx5LPGFhgHnNOXRnePFGwlfFUZDrgwmJXbI4";       // 📄 Bills + cards
+var CARD_SHEET_ID      = SHEET_ID;                                             // 👤 Cards: same file
 
 // 3) A simple PIN your site staff type once to use the app. Change anytime.
 var CREW_PIN = "1234";
@@ -357,6 +362,10 @@ var MODES = {
     idPrefix: "V-", idRand: false,
     sheetId: function () { return CARD_SHEET_ID; },
     tab: CARD_TAB, headers: CARD_HEADERS,
+    // v3.4: cards had no anchors, so a reordered tab (e.g. after a hand "Copy to")
+    // would put phone numbers under Email with no error. Three headers that are NOT
+    // hand-renamed in the live tab (checked 2026-09-21: L "Contact", M "Email" are).
+    anchors: ["Company Name", "Mobile 1", "Status"],
     ai: LEGACY_AI,                // not benchmarked on 3.6 yet - see BILL_AI
     prompt: CARD_PROMPT, mergePrompt: CARD_MERGE_PROMPT, fieldKeys: Object.keys(CARD_FIELD_MAP),
     folderProp: "CARD_FOLDER_ID", folderName: "Xtract Business Cards",
