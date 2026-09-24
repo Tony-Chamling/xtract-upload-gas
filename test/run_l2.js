@@ -26,17 +26,11 @@ const H = ['Upload ID','Uploaded At','Uploaded By','Site','Status','Date','Invoi
   'Vendor MSME ID','Vendor Phone 1','Vendor Phone 2','Vendor Email','Vendor Address',
   'Bank Name','A/c No.','IFSC',
   'Total Invoice Amount','Photo Link','AI Raw','Error'];
-const CDH = ['Vendor ID','Captured At','Captured By','Company Name','Brand / Trade Name',
-  'Category','Company Type','Contact Person','Designation','Mobile 1','Mobile 2',
-  'Landline / Tel','Contact Email','Company Email','Address','Website',
-  'Status','Photo Link','AI Raw','Error'];
-
 /* ---------- SECTION A: behavior (baseline AND v2 must pass) ---------- */
 
 t('A1 headers pinned exactly', () => {
   const c = loadGas(makeEnv());
   eq(JSON.stringify(c.HEADERS), JSON.stringify(H), 'HEADERS');
-  eq(JSON.stringify(c.CARD_HEADERS), JSON.stringify(CDH), 'CARD_HEADERS');
 });
 
 t('A2 fmtTotal_ Indian formats (hand-computed)', () => {
@@ -150,24 +144,11 @@ t('A8 retry ladder: one 503 then 200 still succeeds', () => {
   eq(env.calls.fetch.length, 2);
 });
 
-t('A10 card -> Vendor Directory row, New - review, return shape', () => {
-  const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(geminiOK([{ company_name: 'Johnson Lifts', contact_person: 'Priya',
-    brand_name: '', category: 'Lifts', company_type: '', designation: '', mobile_1: '',
-    mobile_2: '', landline: '', contact_email: '', company_email: '', address: '', website: '' }]));
-  const r = c.processCard({ pin: '1234', name: 'Asha', b64: 'B64', mime: 'image/jpeg' });
-  eq(r.ok, true); eq(r.count, 1);
-  eq(r.first.company, 'Johnson Lifts'); eq(r.first.person, 'Priya');
-  const tab = env.docs[c.CARD_SHEET_ID]._tabs['Vendor Directory'];
-  eq(cell(tab, 1, 'Status', CDH), 'New - review');
-  ok(/^V-260714-101500$/.test(cell(tab, 1, 'Vendor ID', CDH)), 'single card unsuffixed');
-});
-
 /* ---------- SECTION B (--v2 only): v2 mechanics, added in Task 2 ---------- */
 if (V2) require('./run_l2_v2')({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H, PAY, BILL });
 
 /* ---------- SECTION C (--v3): duplicate guard + sanity flags, v2.3 ---------- */
-if (V3) require('./run_l2_v3')({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H, CDH, PAY, BILL });
+if (V3) require('./run_l2_v3')({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H, PAY, BILL });
 
 /* ---------- SECTION D (--v4): recitation retry + OCR rescue, v2.4 ---------- */
 if (V4) require('./run_l2_v4')({ t, eq, ok, makeEnv, loadGas, geminiOK, geminiStop, http, cell, H, PAY, BILL });
@@ -179,8 +160,8 @@ if (V5) require('./run_l2_v5')({ t, eq, ok, makeEnv, loadGas, geminiOK, gemini50
 if (V6) require('./run_l2_v6')({ t, eq, ok, makeEnv, loadGas, geminiOK, H, PAY, BILL });
 if (V7) require('./run_l2_v7')({ t, eq, ok, makeEnv, loadGas, geminiOK, H, PAY, BILL });
 /* ---------- SECTION H (--v8): bills read without the forced JSON format, v3.3 ---------- */
-if (V8) require('./run_l2_v8')({ t, eq, ok, makeEnv, loadGas, geminiOK, gemini429, cell, H, PAY, BILL });
-/* ---------- SECTION I (--v9): vendor cards in the bills file, v3.4 ---------- */
+if (V8) require('./run_l2_v8')({ t, eq, ok, makeEnv, loadGas, geminiOK, geminiStop, http, gemini429, cell, H, PAY, BILL });
+/* ---------- SECTION I (--v9): card mode retired, v3.5 (v3.4 cards-in-bills-file dropped) ---------- */
 if (V9) require('./run_l2_v9')({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H, PAY, BILL });
 
 console.log('----------------------------------------');

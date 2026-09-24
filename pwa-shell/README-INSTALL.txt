@@ -7,12 +7,17 @@ Chrome happily installs, exactly like STOCK Mining.
 
 ONE-TIME SETUP (you, at the office)
 -----------------------------------
-1. Open config.js in Notepad. Replace PASTE-YOUR-EXEC-URL-HERE with your
-   app's link (the one ending in /exec). Save.
-2. Go to https://app.netlify.com  ->  "Add new site"  ->  "Deploy manually"
-   and drag this whole pwa-shell folder onto the page.
-3. Netlify gives you a link like https://something.netlify.app
-   (You can rename it: Site settings -> Change site name -> e.g. xtract-vksg)
+1. config.js must hold your app's link (the one ending in /exec).
+   The copy on Tony's PC already does; the copy in git holds a placeholder.
+2. Go to https://dash.cloudflare.com -> Workers & Pages -> Create ->
+   Pages -> "Upload assets". Name it e.g. xtract-vksg, then drag this
+   whole pwa-shell folder in and press Deploy.
+   (Cloudflare Pages: free, no build step, unlimited re-uploads. Netlify's
+   free plan caps manual deploys at 20 a month - that is why not Netlify.)
+3. You get a link like https://xtract-vksg.pages.dev
+   Re-uploading the folder later keeps the same link.
+   NOTE: that page is PUBLIC - it carries the /exec link. The app itself
+   still needs its Google access and the crew PIN.
 
 ON EACH CREW PHONE (once)
 -------------------------

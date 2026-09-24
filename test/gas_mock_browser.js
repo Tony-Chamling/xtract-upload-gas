@@ -20,7 +20,7 @@ window.google = { script: {} };
       withSuccessHandler: function (cb) { okCb = cb; return runner; },
       withFailureHandler: function (cb) { failCb = cb; return runner; }
     };
-    ["processInvoice", "processCard"].forEach(function (m) {
+    ["processInvoice"].forEach(function (m) {
       runner[m] = function (payload) {
         window.__sent.push({ method: m, payload: payload, t: Date.now() });
         setTimeout(function () {

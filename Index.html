@@ -3,7 +3,7 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<!-- Xtract Upload v3.4 — cards go to a "Vendor Directory" tab inside the bills file (server only); v3.3 bills read without the forced JSON format, so a multi-bill PDF gives every bill (server only); v3.2 Gemini key read from Script Properties, no key line in Code.gs (server only); v3.1 checklist mode retired (Bill + Card only); v3.0 bills on Gemini 3.6 at temp 1.0, 2.5 as backup, vendor run-on guard (server only); v2.9 bill mode reads vendor MSME/phones/email/address (server only); v2.8 upload button in checklist mode too; v2.7 narrowed duplicate scan; v2.6 photo link on first line item only; v2.5 flagged rows warn the phone -->
+<!-- Xtract Upload v3.5 — card mode retired, bills only (Bill/Card switch removed); v3.4 cards-in-bills-file dropped before deploy; v3.3 bills read without the forced JSON format, so a multi-bill PDF gives every bill (server only); v3.2 Gemini key read from Script Properties, no key line in Code.gs (server only); v3.1 checklist mode retired (Bill + Card only); v3.0 bills on Gemini 3.6 at temp 1.0, 2.5 as backup, vendor run-on guard (server only); v2.9 bill mode reads vendor MSME/phones/email/address (server only); v2.8 upload button in checklist mode too; v2.7 narrowed duplicate scan; v2.6 photo link on first line item only; v2.5 flagged rows warn the phone -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0D0F12">
 <meta name="mobile-web-app-capable" content="yes">
@@ -54,12 +54,6 @@
   .who{font-size:12px;color:var(--ink);background:rgba(4,35,27,.14);border:1px solid rgba(4,35,27,.22);
        padding:5px 11px;border-radius:999px;font-weight:600;white-space:nowrap}
   .who a{color:var(--ink);text-decoration:underline;font-weight:700}
-  .modes{display:flex;gap:8px;margin-bottom:16px}
-  .mode{flex:1;border:1px solid var(--line);border-radius:999px;padding:11px 6px;font-size:13px;
-        font-weight:600;font-family:inherit;background:var(--panel);color:var(--sub);cursor:pointer;
-        min-height:46px;transition:.15s}
-  .mode.active{background:var(--purple);border-color:var(--purple);color:#fff}
-  .mode:active{transform:scale(.96)}
   .qhead{display:flex;justify-content:space-between;align-items:baseline;margin:6px 2px 10px}
   .qhead b{font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--sub);font-weight:600}
   .qhead a{color:var(--coral);font-size:12.5px;font-weight:600;text-decoration:none}
@@ -163,16 +157,12 @@
       <h1>Xtract Upload</h1>
       <span class="who" id="who"></span>
     </div>
-    <div class="modes">
-      <button class="mode active" id="modeBill" onclick="setMode('bill')">📄 Bill</button>
-      <button class="mode" id="modeCard" onclick="setMode('card')">👤 Card</button>
-    </div>
     <div class="qhead">
       <b id="qCount">No photos yet</b>
       <a href="#" id="qClear" class="hidden" onclick="clearQueue();return false">clear all</a>
     </div>
     <div id="queueList"></div>
-    <p class="hint" id="cardHint"></p>
+    <p class="hint" id="queueHint"></p>
     <input id="file"     type="file" accept="image/*" capture="environment" class="hidden" onchange="addFiles(this.files);this.value=''">
     <input id="filePdf"  type="file" accept="application/pdf,image/*" multiple class="hidden" onchange="addFiles(this.files);this.value=''">
     <input id="fileSide" type="file" accept="application/pdf,image/*" multiple class="hidden" onchange="addFiles(this.files);this.value=''">
@@ -228,17 +218,15 @@
   }
 
   // ---------- state ----------
-  // Each queue entry is ONE record (a card / bill / sheet) that can hold several
-  // photos (front, back, extra pages). imgs:[{b64,mime,name,thumb,kind}].
+  // Each queue entry is ONE bill that can hold several photos (its pages).
+  // imgs:[{b64,mime,name,thumb,kind}].
   var queue = [];
   var attachTo = -1;              // index of the item the next photo joins; -1 = new item
-  var currentMode = "bill";
+  var currentMode = "bill";       // v3.5: the only mode (checklist v3.1, card v3.5 retired)
   var busy = false;               // true while the queue is being sent
   var MODE_TXT = {
     bill:      { noun:"bill",      item:"Bill",  side:"Page",       method:"processInvoice",
-                 hint:"Tip: for a bill that runs over 2 pages, add each page to the same bill." },
-    card:      { noun:"card",      item:"Card",  side:"Back / side", method:"processCard",
-                 hint:"Tip: if the card has details on the back, tap “＋ Back / side” on the card — both sides become one row." }
+                 hint:"Tip: for a bill that runs over 2 pages, add each page to the same bill." }
   };
 
   // ---------- identity ----------
@@ -281,23 +269,8 @@
     show("setup");
   }
 
-  // ---------- modes ----------
-  function setMode(m) {
-    // v3.1: checklist mode retired - an unknown mode is ignored, never half-applied.
-    if (!MODE_TXT[m] || m === currentMode) return;
-    if (queue.length && !confirm("Switch mode? The current list will be cleared.")) return;
-    currentMode = m; queue = []; attachTo = -1;
-    ["Bill", "Card"].forEach(function (n) {
-      document.getElementById("mode" + n).classList.toggle("active", n.toLowerCase() === m);
-    });
-    // Upload (PDF / gallery) is available in every mode, not just the camera.
-    document.getElementById("uploadBtn").style.display = "flex";
-    document.getElementById("camLbl").textContent = (m === "card") ? "New card" : "Camera";
-    renderQueue();
-  }
-
   // ---------- picking photos ----------
-  // Main buttons start a NEW item; a card's "＋ Back / side" attaches to THAT item.
+  // Main buttons start a NEW bill; a bill's "＋ Page" attaches to THAT bill.
   function pickNew(id) { attachTo = -1; document.getElementById(id).click(); }
   function pickSide(i) { attachTo = i;  document.getElementById("fileSide").click(); }
 
@@ -350,10 +323,7 @@
     if (queue.length && confirm("Remove everything from the list?")) { queue = []; attachTo = -1; renderQueue(); }
   }
 
-  function pageLabel(T, j) {
-    if (T.side === "Page") return "pg " + (j + 1);
-    return j === 0 ? "front" : j === 1 ? "back" : "side " + j;
-  }
+  function pageLabel(T, j) { return "pg " + (j + 1); }
 
   // ---------- rendering (textContent only — never HTML from data) ----------
   function renderQueue() {
@@ -399,7 +369,7 @@
       list.appendChild(box);
     });
 
-    document.getElementById("cardHint").textContent = queue.length ? "" : T.hint;
+    document.getElementById("queueHint").textContent = queue.length ? "" : T.hint;
     document.getElementById("qCount").textContent =
       queue.length ? (queue.length + " " + T.noun + (queue.length > 1 ? "s" : "") + " ready") : "No photos yet";
     document.getElementById("qClear").classList.toggle("hidden", !queue.length);
@@ -509,15 +479,10 @@
     } else {
       q.status = "done";
       q.warn = res.warn || "";
-      if (currentMode === "bill") {
-        var f = res.fields || {};
-        q.msg = (res.count > 1 ? res.count + " bills · " : "") +
-                (f["Vendor Name"] || "Saved") +
-                (f["Total Invoice Amount"] ? " · ₹" + f["Total Invoice Amount"] : "");
-      } else {
-        q.msg = (res.first && res.first.company ? res.first.company : "Saved") +
-                (res.count > 1 ? " +" + (res.count - 1) + " more" : "");
-      }
+      var f = res.fields || {};
+      q.msg = (res.count > 1 ? res.count + " bills · " : "") +
+              (f["Vendor Name"] || "Saved") +
+              (f["Total Invoice Amount"] ? " · ₹" + f["Total Invoice Amount"] : "");
       // Lead with the warning - it is the part that needs a decision.
       if (q.warn) q.msg = "⚠ " + q.warn + " — " + q.msg;
     }

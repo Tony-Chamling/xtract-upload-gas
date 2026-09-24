@@ -148,48 +148,19 @@ t('E13 NEGATIVE: a real 60-character firm name is left alone, no re-read', () =>
   eq(cell(tabOf(env, c), 1, 'Status', H), 'Read - review');
 });
 
-// Tester round 1 (BLOCKING): one global model moved cards (and the since-retired
-// checklists) to 3.6 too - never benchmarked, no run-on guard there, and sharing the
-// bills' 20/day. Cards stay EXACTLY on the live v2.x setup until they get their own benchmark.
-const CARD = { company_name: 'Johnson Lifts', contact_person: 'Priya', brand_name: '', category: 'Lifts',
-  company_type: '', designation: '', mobile_1: '', mobile_2: '', landline: '', contact_email: '',
-  company_email: '', address: '', website: '' };
-const WHO = { pin: '1234', name: 'Asha', b64: 'B64', mime: 'image/jpeg' };
-
-t('E14 card mode still reads with 2.5 at temperature 0 - live setup, 3.6 untouched', () => {
+// E14, E16, E17, E19 pinned card mode's separate 2.5 setup (LEGACY_AI); both went in v3.5.
+// E19 was also the ONLY test of "every model failed" (tester, v3.5) - kept here for bills.
+// By hand from the rule: each model gets 1 try + 4 waits (3/6/12/20 s) = 5 calls; 503
+// that outlasts the waits goes to the backup, which does the same; then the last error.
+t('E20 both bill models overloaded (503) through every wait -> 10 calls, 8 waits, plain 503 error', () => {
   const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(geminiOK([CARD]));
-  eq(c.processCard(WHO).ok, true);
-  eq(modelOf(env.calls.fetch[0]), BACKUP);
-  eq(env.calls.fetch[0].payload.generationConfig.temperature, 0);
-});
-
-t('E16 card recitation retry keeps its old rising ladder 0 -> 0.4', () => {
-  const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(geminiStop('RECITATION'), geminiOK([CARD]));
-  eq(c.processCard(WHO).ok, true);
-  eq(env.calls.fetch.map(f => f.payload.generationConfig.temperature).join(','), '0,0.4');
-});
-
-t('E17 card mode out for the day -> plain message, no waits, 3.6 never touched', () => {
-  const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(gemini429(true));
-  const r = c.processCard(WHO);
+  for (let i = 0; i < 10; i++) env.fetchQueue.push(gemini503());
+  const r = c.processInvoice(PAY);
   eq(r.ok, false);
-  ok(/daily/i.test(r.error) && /saved/i.test(r.error), 'plain reason: ' + r.error);
-  eq(env.calls.fetch.map(modelOf).join(','), BACKUP, 'bills keep the whole 3.6 allowance');
-  eq(env.calls.sleeps.length, 0);
-});
-
-// Tester round 2 closed this by hand; kept as a test. Same calls, waits and message as v2.9.
-t('E19 card mode overloaded (503) through every wait -> same error as v2.9, no second model', () => {
-  const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(gemini503(), gemini503(), gemini503(), gemini503(), gemini503());
-  const r = c.processCard(WHO);
-  eq(r.ok, false);
-  eq(r.error, 'Error: Gemini HTTP 503: busy', 'v2.9 wording kept');
-  eq(env.calls.fetch.map(modelOf).join(','), [BACKUP, BACKUP, BACKUP, BACKUP, BACKUP].join(','));
-  eq(env.calls.sleeps.join(','), '3000,6000,12000,20000');
+  eq(r.error, 'Error: Gemini HTTP 503: busy', 'the last error, as before');
+  eq(env.calls.fetch.map(modelOf).join(','), [MAIN, MAIN, MAIN, MAIN, MAIN,
+    BACKUP, BACKUP, BACKUP, BACKUP, BACKUP].join(','), '5 on 3.6, then 5 on 2.5');
+  eq(env.calls.sleeps.join(','), '3000,6000,12000,20000,3000,6000,12000,20000');
 });
 
 t('E18 the bill OCR rescue also runs at 1.0 on 3.6', () => {

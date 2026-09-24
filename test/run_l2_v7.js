@@ -45,11 +45,11 @@ t('G3 no key -> refused BEFORE saving: 0 Drive, 0 AI calls, 0 sheet writes', () 
   eq(Object.keys(env.docs).length, 0, 'no sheet opened');
 });
 
-t('G4 the old placeholder, or blanks, count as no key (cards too)', () => {
+t('G4 the old placeholder, or blanks, count as no key', () => {
   ['PASTE-YOUR-GEMINI-KEY-HERE', '   ', ''].forEach(function (v) {
     const env = makeEnv(); env.props.GEMINI_API_KEY = v;
     const c = loadGas(env); const spy = driveSpy(env);
-    const r = c.processCard(PAY);
+    const r = c.processInvoice(PAY);
     eq(r.ok, false, JSON.stringify(v));
     ok(/key is not set up/.test(r.error), 'message for ' + JSON.stringify(v));
     eq(spy.drive + env.calls.fetch.length, 0, 'nothing touched for ' + JSON.stringify(v));

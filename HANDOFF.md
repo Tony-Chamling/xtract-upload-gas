@@ -11,8 +11,8 @@ assume no memory file, no prior chat.
 `github.com/Tony-Chamling/xtract-upload-gas` (private).
 
 **What it is:** site staff photograph a bill on their phone → Google Apps Script web
-app → Gemini reads it → a row lands in a Google Sheet. Two modes (Bill / Card); live v3.3
-writes cards to their own Sheet, v3.4 (built) moves them to a tab of the bills file.
+app → Gemini reads it → a row lands in a Google Sheet. Live v3.3 still shows Bill / Card;
+v3.5 (built, not deployed) is bills only — Card retired 2026-09-22.
 
 ---
 
@@ -60,17 +60,22 @@ speed bump for site staff, not real security — don't treat it as one.
 
 ---
 
-## Deployment state — v3.3 DEPLOYED 2026-09-21 ~18:00 (one bundle from v3.0); C2 + C3 pending
+## Deployment state — v3.3 LIVE and PROVEN 2026-09-22 (C2 + C3 passed on the live app)
 
 **Seen live 2026-09-21 (pasted by Tony):** `testGeminiKey` in the editor at 17:56:59 → "OK - the
 key works and both reading models are there (gemini-3.6-flash, gemini-2.5-flash)" (key now in
 Script Properties next to PHOTO_/CARD_/CHECKLIST_FOLDER_ID); fresh /exec open → NO permission
-prompt; app shows only Bill + Card (Checklist gone = new files live). **Still open:** C2 June
-PDF → 15 rows, C3 one single bill + AI Raw — after 12:30 IST 2026-09-22 (fresh 3.6 allowance).
+prompt; app shows only Bill + Card. **2026-09-22 (read from the live sheet):** sheet backed up
+("…backup 22 Sep") and cleared; **C2** June PDF 12:44 → 15/15 rows, every invoice no., total,
+GSTIN, bank field = backup, no `_model` (3.6), v2.9 vendor fields filled; **C3** 2 new single
+bills 14:06/14:08 (Bansal, K.B.N.) clean on 3.6. KAMALA STEELS (17) + ADV AARZOO (1) NOT
+re-captured — those rows and all office Remarks live only in the backup. **Found:** all-digit
+invoice no. "073" is stored as 73 (Sheets numbers it) → leading zeros lost + dup check misses.
 
 **2026-09-19:** a first "line 6 says v3.0" report was WRONG (editor still held v2.8 — and
 line 6 of Ctrl+U is Google's code anyway, see below). v3.0 then went live with the 5 columns
-and a **rotated key** (old one exposed in chat; delete it in AI Studio if not done). The live
+and a **rotated key** (old one exposed in chat; DELETED in AI Studio by Tony 2026-09-22 — the
+key in use answered the model list with HTTP 200 afterwards, 53 chars, 3.6 + 2.5). The live
 header row was pasted and matched v3.0 in the mock. **Lesson:** ask Tony to PASTE, never to
 pick from a multiple-choice "what did you see".
 
@@ -83,10 +88,10 @@ value check ... strictly."); every other field blank. The run-on guard fired as 
 (re-read once, cut to 100 chars), but: (a) 14 of 15 bills were silently missing, with only
 "Check …" shown; (b) the cut name defeated the duplicate check (KIS/26-27/01339 was already
 in the sheet from June); (c) the cut keeps junk when the run-on has no line break.
-**Unexplained:** the cut vendor text sits in 7 cells, B–H (Uploaded At → Vendor Name). The code
-can't write that (one `setValues`, one value per column). Sheet modified 11:13 IST, 26 min after
-the write — fits a hand paste of one cell onto B:H, proves nothing. **Decisive:** right-click
-B35 → Show edit history (pending; veteran: does not gate any deploy).
+**SOLVED 2026-09-22 — not the app:** the run-on text sat in 7 cells, B–H. B35's edit history
+(pasted by Tony): Replaced "21/09/2026 10:47" (the app's own `ctx.when` stamp) with the junk
+text — a later hand paste of one cell onto B:H. The app wrote the row correctly. Row 35 is a
+test duplicate (those bills are in the sheet from June) — Tony deletes it by hand.
 
 **Cause found 2026-09-21 — it is the FORCED JSON FORMAT, not the model.** Same PDF, sent
 from this PC with each version's exact prompt + settings (6 reads, script + JSONL in that
@@ -103,18 +108,15 @@ session's scratchpad, not the repo; totals checked against the 15 June rows):
 PDFs have probably been broken on EVERY version since then; the office's only multi-bill
 uploads (24 June) predate it. **Single bills re-benched without it (same day):** 58 → 77
 right, 8/10 → 10/10 totals, and B2's run-on gone — so the schema caused those too. → v3.3.
-**Interim rule (Tony, 2026-09-21):** ONE bill per upload until v3.3's C2 passes; lift it then.
+**Interim rule (one bill per upload) LIFTED 2026-09-22** — C2 passed on the live app.
 
 **Keys:** the bench key (`VendorInvoices\config.txt`) and the live key are in the SAME Google
 project — confirmed, they were the same key until the rotation; both desktop `config.txt`
 files now hold the new key (tested: models list HTTP 200, 3.6 + 2.5 visible). New AI Studio
 keys are 53 chars and do NOT start with `AIza` — don't validate keys by prefix.
 
-**Pushed 2026-09-19** (Tony's yes): v2.9 + v3.0 to the PRIVATE repo, checked via the GitHub
-API — `main` matched local, and GitHub's `config.js` still holds only the placeholder.
-`test/run_l2_v5.js` names two real vendors (K. B. N. Enterprise, MS Paul Enterprise).
-Before trusting "pushed", run `git status -sb` — it shows `[ahead N]` if not.
-The only file that stays dirty on purpose is `pwa-shell/config.js` (see above).
+**Pushing:** private repo; check via the GitHub API and `git status -sb` (`[ahead N]` = not
+pushed). `test/run_l2_v5.js` names two real vendors (K. B. N. Enterprise, MS Paul Enterprise).
 
 **Previous live state:** v2.8, confirmed working by Tony on 2026-07-26 — a real upload went
 through end to end (covers v2.5 amber flags, v2.6 photo link on first line item, v2.7
@@ -186,20 +188,22 @@ one who can re-shoot a bill or stop a double-send, so they must be told, not jus
 
 ---
 
-## v3.4 (built 2026-09-21, NOT deployed — only after v3.3's C2/C3) — cards in the bills file
+## v3.5 (built 2026-09-22; committed 2026-09-24, NOT deployed) — card mode retired
 
-**Why:** Tony, 2026-09-21: "I want one file to check bills and vendors" (shape-first bet:
-one sitting; baseline = 3 cards ever, all his July tests). **What:** `CARD_SHEET_ID = SHEET_ID`
-— cards write to tab "Vendor Directory" in "Xtract Invoice Uploads"; the app makes the tab
-and its 20 headers on the first card. Card reading unchanged (2.5, forced format). Both files
-are private to mis@ today; if the bills file is ever shared, vendor contacts go with it (no
-tab-level locks in Sheets). **Tester SHOULD-FIX, fixed:** cards had no header anchors, so a
-reordered tab wrote phones under Email silently → `anchors: Company Name, Mobile 1, Status`
-(unrenamed in the live old tab). **Tests:** 85 → **91** (section I; NEGATIVEs: old file never
-opened, reordered tab refused); 8/8 breaks caught. **Deploy + proof:** SETUP "UPDATING TO v3.4".
-**Veteran (2026-09-21): NOT signed off YET — timing only, no code defect.** Deploy only after
-v3.3's C2/C3 pass (else a failure mixes bill reading with card moving). Then Tony pastes: one
-live card row from "Vendor Directory" + a bill still landing in "Uploads" the same session.
+**Why:** Tony, 2026-09-22: "Remove the Cards" → Card mode (bet: one sitting; 3 cards ever,
+all his July tests, no office use in 2 months). **What:** bills only. `processCard` is a stub
+(`retiredMode_`, like `processChecklist`) that answers an old cached page and saves nothing.
+Gone: CARD_* constants, card mode, `LEGACY_AI`, and `arraySchema_` + the forced-format branch
+in `callGemini_` (only cards still used it); the Bill/Card switch row and `setMode` in
+`Index.html`. Untouched: "Vendor Database" sheet, card photos, `CARD_FOLDER_ID` property.
+**Tests:** logic 91 → **81** (15 card tests gone; B7/B10/G4/H2 moved onto bills; section I =
+retirement; tester: E20 re-adds "both models failed", E19 covered it via cards); DOM 27 → **25**
+(card flows re-run as a 2-page bill); 11/11 breaks caught. **Deploy:** SETUP "UPDATING TO v3.5".
+**Veteran: signed off WITH CONDITIONS** (F-A: the retired-mode stub is only unit-tested — never
+seen on a real stale phone, for v3.1 either). After deploy Tony pastes: no mode row; one bill's
+row; and, if any phone still shows the old page, what tapping Card shows (else say none).
+**v3.4 DROPPED before deploy** (`6395a3a`, cards → "Vendor Directory" tab of the bills file;
+tester clean, veteran held on timing): Tony removed cards instead. Details in git history.
 
 ## v3.3 (LIVE 2026-09-21 ~18:00; C2/C3 pending) — bills read without the forced JSON format
 
@@ -215,7 +219,17 @@ shows on a multi-bill file. Any future model/format bench must include
 STORES rows in the sheet). `bench_gemini.py bench --no-schema` mirrors v3.3 for bills.
 **Speed:** single bills median 5.4 s → 7.4 s, one 118 s read with a normal-length reply
 (Google-side; the same bill took 23 s the run before). Watch for it; not a blocker.
-**Untested:** the 2.5 BACKUP reading single bills free-form (only the PDF on 2.5@0).
+**2.5 BACKUP benched free-form 2026-09-24** (v3.3 prompt `5922b98`, 2.5 @ 1.0, budget 0, no
+schema, 1 run): 5 single bills **38/40 right, 5/5 totals**, 0 run-ons, median 7.1 s (max 42 s);
+June PDF **15/15 bills, 15/15 totals**, 46 s. Same as 3.6 free-form (77/80 over 2 runs, 10/10) —
+the old "2.5 far worse" (10–21/80) was the forced format, not the model. If 3.6 keeps 503-ing,
+the backup reads just as well: **no code change needed.** Script + JSONL in that session's scratchpad.
+**⚠ 2.5-flash is CLOSED to NEW Google projects** (404 "no longer available to new users", while
+the models list still shows it). The backup works only because the key's project is old: rotate
+the key INSIDE the same project, never to a new project/account, or the backup silently dies.
+**3.x benches can run off the office allowance:** `bench_gemini.py --test-key bench|probe ...` reads
+`GEMINI_TEST_KEY=` from `VendorInvoices\config.txt` (Tony's second Google account, its own
+project). It refuses 2.x models up front; bench 2.5 on the office key.
 **Tester round 1 SHOULD-FIX, fixed:** free-form prose can hold a `{...}` aside; salvage made
 it a blank FIRST row (phone showed it). `isRecord_`: ≥1 field key, names compared loosely so a
 re-cased bill stays a LOUD flagged row, never silently dropped (round 2 note; H7–H10).
@@ -422,21 +436,18 @@ updated. Existing rows get blank new columns — nothing back-filled.
 
 | Piece | File | Notes |
 |---|---|---|
-| Server | `Code.gs` | Apps Script. `doGet()` serves the UI; `processInvoice()` / `processCard()` are the client entry points, both funnelling into `processUpload_()`. `processChecklist()` is a retired stub (v3.1) |
+| Server | `Code.gs` | Apps Script. `doGet()` serves the UI; `processInvoice()` is the client entry point, into `processUpload_()`. `processChecklist()` (v3.1) and `processCard()` (v3.5) are retired stubs |
 | Phone UI | `Index.html` (27 KB) | single page, inline everything; queue + retry + progress |
-| App shell | `pwa-shell/` | wraps the `/exec` URL so it opens like an app; `config.js` is the one file to edit |
+| App shell | `pwa-shell/` | wraps `/exec` so it installs like an app. LIVE 2026-09-23: https://xtract-vksg.mis-8d5.workers.dev (Cloudflare Worker, direct upload). Re-deploy = upload the 6 files (NOT the README) zipped with index.html at the zip root; same URL = phones need no reinstall. `config.js` holds the real /exec link (public once uploaded) |
 | Tests | `test/` | `run_l2*.js` logic tests + `run_l3_dom.js` DOM tests (jsdom) |
 | Launchers | `Start Xtract Upload.bat`, `Make Desktop Icon.bat` | desktop shortcuts, `xtract.ico` |
 
-**One file, two tabs (v3.4, Tony 2026-09-21: "one file to check bills and vendors")** —
-`CARD_SHEET_ID = SHEET_ID`: bills → tab "Uploads", cards → tab "Vendor Directory" (created
-with headers on the first card). This REVERSES the July "separate sheets" plan on purpose; the
-old "Vendor Database" file (3 July test cards) is left unwritten. (The old Checklist sheet still
-exists, untouched, since v3.1.) Bills tab layout is `HEADERS` in `Code.gs`, who/when/status
-first, deliberately.
+**Bills only (v3.5).** One sheet (`SHEET_ID`), tab "Uploads"; layout is `HEADERS` in
+`Code.gs`, who/when/status first, deliberately. The old Checklist sheet (retired v3.1) and the
+"Vendor Database" card sheet (retired v3.5) still exist, untouched. `MODES` keeps its shape so a
+future mode is one entry, but don't add one without a new shape-first bet.
 
-**Model:** per mode via `M.ai` — bills `BILL_AI` (3.6 at temp 1.0, 2.5 backup; see v3.0),
-cards `LEGACY_AI` (2.5). The prompts
+**Model:** `BILL_AI` (3.6 at temp 1.0, 2.5 backup; see v3.0), no forced format (v3.3). The prompts
 (`PROMPT`, `BILL_MERGE_PROMPT`) are tuned against real Indian GST bills; the rules in
 them ("total is never a phone number/pincode/GSTIN", "PAN derives from GSTIN chars
 3–12", "one object per SEPARATE bill") are each there because it got it wrong once.
@@ -456,12 +467,12 @@ Recitation retry ladder (cards 0/0.4/0.8; bills 1.0 since v3.0), Drive-OCR rescu
 ```bash
 npm test
 ```
-91/91 logic checks (`run_l2.js --v2 … --v9`).
+81/81 logic checks (`run_l2.js --v2 … --v9`); DOM 25/25.
 
 ```bash
 npm run test:frontend
 ```
-27/27 DOM checks via jsdom.
+25/25 DOM checks via jsdom.
 
 Tests run **locally in Node** against mocks in `test/gas_mocks.js` — no Google account,
 no quota, no live Sheet touched. Run them before handing anything back. `node_modules/`

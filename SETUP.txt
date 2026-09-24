@@ -64,8 +64,8 @@ STEP 5.  Put it on a phone (and test it yourself first)
 1. Open the /exec link on your phone's browser.
 2. Browser menu -> "Add to Home Screen" -> you get an Xtract icon.
 3. Open it: type the PIN, your name, your site (asked once, remembered).
-4. Pick a mode at the top: Bill / Checklist / Card. Then snap photos
-   with "Camera" or pick files with "Upload" (you can select several
+4. Snap bills with "Camera" or pick files with "Upload" (bills only
+   since v3.5 - no mode buttons) (you can select several
    at once, PDFs too). Each one joins a list - snap 10 bills in a row
    if you like, remove any with the X. Then ONE tap on "Send".
    (Photos are shrunk automatically; PDFs are sent as-is and Gemini
@@ -136,32 +136,29 @@ PROOF - paste each result to Claude:
    all marked "Possible duplicate" (they are already in the sheet from
    June, so that is the duplicate check working). Then delete those 15
    test rows.
+   (Changed on 2026-09-22: sheet backed up and cleared, then all 3 June
+   files re-captured - expect 15 + 17 + 1 = 33 rows - and compared with
+   the backup "Xtract Invoice Uploads - backup 22 Sep". The RESULT is
+   recorded in HANDOFF.md "Deployment state"; v3.5 waits for a pass.)
 8. Send ONE ordinary single bill and paste its row, AI Raw included.
 Then tell the office multi-bill PDFs are fine again.
 Same columns, same permissions expected, cards untouched.
 Already on v3.2? Skip 1, 2 and 4.
 
 ------------------------------------------------------------------
-UPDATING TO v3.4  (vendor cards go into the bills file)
+UPDATING TO v3.5  (card mode retired - bills only)
 ------------------------------------------------------------------
-Only AFTER v3.3's two proofs (June PDF + one single bill) have passed.
-Optional, BEFORE step 1 - bring the 3 old cards along:
-   a. Open the "Vendor Database" sheet. Right-click its tab
-      "Vendor Directory" -> Copy to -> Existing spreadsheet ->
-      "Xtract Invoice Uploads".
-   b. In "Xtract Invoice Uploads", rename "Copy of Vendor Directory"
-      to exactly:  Vendor Directory
-   (Skip this and the app simply starts a fresh, empty tab.)
+Only AFTER v3.3's proofs (the re-captured June bills) have passed.
+(v3.4 - cards into the bills file - was built but never deployed; skip it.)
 1. Paste BOTH files fully (Code.gs and Index). Save.
 2. Deploy -> Manage deployments -> edit (pencil) -> Version: New -> Deploy.
-3. Proof: in the app pick Card, send ONE business card. In "Xtract
-   Invoice Uploads" the "Vendor Directory" tab now has that card as its
-   last row (and a header row if the tab was new). Paste the row to Claude.
-   Still see a tab called "Copy of Vendor Directory"? The rename in (b)
-   did not take - the old cards are in that tab, not with the new card.
-   If the phone says "The sheet's columns don't match", the copied tab's
-   columns are in a different order - tell Claude, nothing was written.
-The old "Vendor Database" sheet is no longer written to - keep it as an archive.
+3. Proof - paste each to Claude:
+   a. Open the /exec link: NO mode buttons at all (no Bill / Card row),
+      just Camera and Upload.
+   b. Send ONE ordinary bill: its row lands in "Uploads" as usual.
+Nothing else changes: same columns, same permissions expected.
+The "Vendor Database" sheet, the card photos folder and the Script
+Property CARD_FOLDER_ID are left as they are - keep them as an archive.
 
 ------------------------------------------------------------------
 IF SOMETHING LOOKS WRONG (easy debugging)
@@ -179,10 +176,11 @@ IF SOMETHING LOOKS WRONG (easy debugging)
 * "Sheet is busy" -> two phones sent at the same instant; just Retry.
 * "The sheet's columns don't match" -> someone moved or renamed a key
   header (the message names it and its column). Put it back; the photo
-  was saved, nothing was written. Key headers - both tabs: the first
-  column (Upload ID / Vendor ID) and Error; Uploads also: Vendor PAN,
-  Vendor MSME ID, Vendor Address, Bank Name; Vendor Directory also:
-  Company Name, Mobile 1, Status. Other headers can be renamed freely.
+  was saved, nothing was written. Key headers in "Uploads": Upload ID,
+  Vendor PAN, Vendor MSME ID, Vendor Address, Bank Name, Error. Other
+  headers can be renamed freely.
+* "Card upload has been retired" -> that phone still shows the old page
+  with a Card button. Close the app fully and reopen it.
 
 MULTIPLE BILLS IN ONE PDF:
 (Before v3.3 this was BROKEN: a 15-bill PDF came back as 1 bill. Until

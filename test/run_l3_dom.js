@@ -22,64 +22,64 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
   t('L1 loaded with no runtime error; new functions present',
     typeof win.pickNew === 'function' && typeof win.addFiles === 'function' && typeof win.pageLabel === 'function');
 
-  // sign in -> home -> card mode
+  // sign in -> home (v3.5: bills are the only mode - no switch)
   win.localStorage.setItem('xt_pin', '1234');
   win.localStorage.setItem('xt_name', 'Asha');
   win.localStorage.setItem('xt_site', 'Siliguri');
   win.confirm = () => true;
   win.start();
-  win.setMode('card');
   t('home shown after sign-in', !$('home').classList.contains('hidden'));
-  t('camera label becomes "New card" in card mode', $('camLbl').textContent === 'New card', $('camLbl').textContent);
+  t('camera label reads "Camera"', $('camLbl').textContent === 'Camera', $('camLbl').textContent);
 
-  // NEW card (front)
-  win.attachTo = -1; win.addFiles([pdf('front.pdf')]); await delay(60);
-  t('one photo -> ONE card, 1 photo',
+  // NEW bill (page 1)
+  win.attachTo = -1; win.addFiles([pdf('p1.pdf')]); await delay(60);
+  t('one photo -> ONE bill, 1 photo',
     win.queue.length === 1 && win.queue[0].imgs.length === 1,
     'q=' + win.queue.length + ' imgs=' + (win.queue[0] && win.queue[0].imgs.length));
 
-  // BACK side -> attach to card 0  (the headline feature)
-  win.attachTo = 0; win.addFiles([pdf('back.pdf')]); await delay(60);
-  t('"Back / side" attaches to SAME card (1 card, 2 photos)',
+  // PAGE 2 -> attach to bill 0  (the multi-page feature)
+  win.attachTo = 0; win.addFiles([pdf('p2.pdf')]); await delay(60);
+  t('"＋ Page" attaches to SAME bill (1 bill, 2 photos)',
     win.queue.length === 1 && win.queue[0].imgs.length === 2,
     'q=' + win.queue.length + ' imgs=' + (win.queue[0] && win.queue[0].imgs.length));
-  t('two thumbnails render inside the card',
+  t('two thumbnails render inside the bill box',
     win.document.querySelectorAll('#queueList .cardbox .tmini').length === 2);
-  t('send button reads "Send 1 card"', /Send 1 card/.test($('sendBtn').textContent), $('sendBtn').textContent);
-  t('header reads "1 card ready"', /1 card ready/.test($('qCount').textContent), $('qCount').textContent);
+  t('send button reads "Send 1 bill"', /Send 1 bill\b/.test($('sendBtn').textContent), $('sendBtn').textContent);
+  t('header reads "1 bill ready"', /1 bill ready/.test($('qCount').textContent), $('qCount').textContent);
 
-  // remove a side works, then re-add for the send test
+  // remove a page works, then re-add for the send test
   win.removePhoto(0, 1); await delay(10);
-  t('removing a side leaves 1 photo (card stays)', win.queue.length === 1 && win.queue[0].imgs.length === 1);
-  win.attachTo = 0; win.addFiles([pdf('back.pdf')]); await delay(60);
+  t('removing a page leaves 1 photo (bill stays)', win.queue.length === 1 && win.queue[0].imgs.length === 1);
+  win.attachTo = 0; win.addFiles([pdf('p2.pdf')]); await delay(60);
 
-  // SEND -> exactly ONE backend call carrying BOTH photos
+  // SEND -> exactly ONE backend call carrying BOTH pages
   win.__sent = [];
   win.google = { script: {} };
   Object.defineProperty(win.google.script, 'run', { configurable: true, get: function () {
     let ok; const r = { withSuccessHandler: c => { ok = c; return r; }, withFailureHandler: () => r };
-    ['processInvoice', 'processCard'].forEach(function (m) {
+    ['processInvoice'].forEach(function (m) {
       r[m] = function (p) {
         win.__sent.push({ method: m, images: (p.images || []).map(x => x.filename) });
-        setTimeout(() => ok({ ok: true, id: 'V-1', count: 1, first: { company: 'Bansal Hardware Store', person: 'Abhishek' } }), 10);
+        setTimeout(() => ok({ ok: true, id: 'X-1', count: 1,
+                              fields: { 'Vendor Name': 'Bansal Hardware Store', 'Total Invoice Amount': '1,180.00' } }), 10);
       };
     });
     return r;
   }});
   win.send(); await delay(140);
   t('send makes exactly ONE backend call', win.__sent.length === 1, 'calls=' + win.__sent.length);
-  t('call is processCard with BOTH photos merged into one submission',
-    win.__sent[0] && win.__sent[0].method === 'processCard' && win.__sent[0].images.length === 2,
+  t('call is processInvoice with BOTH pages merged into one submission',
+    win.__sent[0] && win.__sent[0].method === 'processInvoice' && win.__sent[0].images.length === 2,
     JSON.stringify(win.__sent[0]));
   const tickMsg = (win.document.querySelectorAll('#tickList .item .st')[0] || {}).textContent || '';
-  t('result line shows merged company name', /Bansal Hardware Store/.test(tickMsg), tickMsg);
+  t('result line shows vendor and total', /Bansal Hardware Store · ₹1,180\.00/.test(tickMsg), tickMsg);
 
   // CRASH catcher still works
   win.onerror('Boom', 'x.js', 1, 1);
   t('crash catcher appears on a JS error', !$('crash').classList.contains('hidden'));
 
-  // BILL mode keeps each photo a separate bill (batch preserved)
-  win.backHome(); win.setMode('bill');
+  // each NEW photo is a separate bill (batch preserved)
+  win.backHome();
   win.attachTo = -1; win.addFiles([pdf('b1.pdf')]); await delay(60);
   win.attachTo = -1; win.addFiles([pdf('b2.pdf')]); await delay(60);
   t('Bill mode: two photos = two separate bills',
@@ -103,7 +103,7 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
   win.attachTo = -1; win.addFiles([pdf('dup.pdf')]); await delay(60);
   Object.defineProperty(win.google.script, 'run', { configurable: true, get: function () {
     let ok; const r = { withSuccessHandler: c => { ok = c; return r; }, withFailureHandler: () => r };
-    ['processInvoice', 'processCard'].forEach(function (m) {
+    ['processInvoice'].forEach(function (m) {
       r[m] = function () {
         setTimeout(() => ok({ ok: true, id: 'X-9', count: 1, status: 'Possible duplicate',
                               warn: 'Possible duplicate', fields: { 'Vendor Name': 'Tata Steel' } }), 10);
@@ -124,27 +124,22 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
   t('title tells the person a row needs checking',
     /needs? a check/.test($('sendTitle').textContent), $('sendTitle').textContent);
 
-  // v3.1: checklist mode retired - the phone offers Bill and Card only.
-  const modeBtns = Array.from(win.document.querySelectorAll('.modes .mode')).map(b => b.id);
-  t('only two mode buttons: Bill and Card', modeBtns.join(',') === 'modeBill,modeCard', modeBtns.join(','));
-  win.backHome(); win.setMode('card');
-  let threw = '';
-  try { win.setMode('checklist'); } catch (e) { threw = e.message; }
-  t('an unknown / retired mode is ignored - no crash, stays on the current mode',
-    !threw && win.currentMode === 'card', threw || win.currentMode);
+  // v3.1 checklist + v3.5 card retired: no mode switch on screen at all.
+  t('no mode switch and no Card / Checklist button on the page',
+    !win.document.querySelector('.modes') && !$('modeCard') && !$('modeBill') &&
+    !/Checklist|👤 Card/.test(win.document.getElementById('home').textContent),
+    win.document.getElementById('home').textContent.slice(0, 120));
+  t('bill is the current and only mode', win.currentMode === 'bill' &&
+    JSON.stringify(Object.keys(win.MODE_TXT)) === '["bill"]', Object.keys(win.MODE_TXT).join(','));
 
-  // v2.8: Upload is available in every mode - a regression here is invisible
-  // (the button just quietly isn't there), so pin both.
-  t('Upload button visible in card mode', $('uploadBtn').style.display === 'flex');
-  win.setMode('bill');
-  t('Upload button visible in bill mode', $('uploadBtn').style.display === 'flex');
+  // v2.8: Upload must stay visible - a regression here is invisible (the button just
+  // quietly isn't there). v3.5: nothing sets it any more, so it must not be hidden.
+  t('Upload button present and not hidden',
+    $('uploadBtn') && $('uploadBtn').style.display !== 'none' && !$('uploadBtn').classList.contains('hidden'));
 
-  // pageLabel (pure)
-  t('pageLabel card front/back/side',
-    win.pageLabel({ side: 'Back / side' }, 0) === 'front' &&
-    win.pageLabel({ side: 'Back / side' }, 1) === 'back' &&
-    win.pageLabel({ side: 'Back / side' }, 2) === 'side 2');
-  t('pageLabel bill pg 1/2', win.pageLabel({ side: 'Page' }, 0) === 'pg 1' && win.pageLabel({ side: 'Page' }, 1) === 'pg 2');
+  // pageLabel (pure) - bills only: pg 1, pg 2, pg 3
+  t('pageLabel pg 1/2/3', win.pageLabel({ side: 'Page' }, 0) === 'pg 1' &&
+    win.pageLabel({ side: 'Page' }, 1) === 'pg 2' && win.pageLabel({ side: 'Page' }, 2) === 'pg 3');
 
   console.log('----------------------------------------');
   console.log('L3-DOM  PASS ' + pass + '  FAIL ' + fail);

@@ -1,8 +1,9 @@
 /**********************************************************************
- *  XTRACT UPLOAD v3.4  -  Google Apps Script backend
- *  (v3.4: vendor CARDS are written into the bills file, in their own tab
- *   "Vendor Directory", so bills and vendors are in one place. Nothing about
- *   how cards or bills are read changed.)
+ *  XTRACT UPLOAD v3.5  -  Google Apps Script backend
+ *  (v3.5: card mode RETIRED (Tony, 2026-09-22) - 3 cards ever, all tests.
+ *   BILLS ONLY. processCard stays as a stub so a phone still showing an OLD
+ *   page gets a plain answer. The Vendor Database sheet and card photos are
+ *   untouched. v3.4 - cards into the bills file - was dropped before deploy.)
  *  (v3.3: BILLS are read without the forced JSON format. It made the AI get
  *   stuck in the vendor name - a 15-bill PDF came back as ONE bill. Without
  *   it: 15/15, and single bills read better too. Cards unchanged.)
@@ -41,14 +42,14 @@
  *   plus an OCR rescue lane - Drive OCRs the saved photo to text and the
  *   AI reads the text - so staff almost never see a manual Retry.)
  *  (v2.3 added: "Possible duplicate" guard + "Check GSTIN"/"Check total" flags)
- *  Site staff snap bills / vendor cards -> Gemini reads them -> rows
- *  appear in your two Google Sheets.
+ *  Site staff snap bills -> Gemini reads them -> rows appear in the
+ *  bills Google Sheet (tab "Uploads").
  *
  *  HOW IT WORKS (so it is easy to debug):
- *   1. Phone sends the photo here (processInvoice / processCard - both
- *      run the same shared engine below).
+ *   1. Phone sends the photo here (processInvoice - runs the shared
+ *      engine below).
  *   2. We save the ORIGINAL photo to a Drive folder FIRST (never lost).
- *   3. Gemini reads the photo (forced to reply in machine-readable JSON).
+ *   3. Gemini reads the photo (asked for a JSON array, read free-form - v3.3).
  *   4. Every result row is written to the sheet in ONE call, guarded by
  *      a lock so two phones sending together can't scramble rows.
  *   5. If anything fails, an ERROR row says why - nothing is silent.
@@ -68,13 +69,9 @@
 
 // 2) The Google Sheet the app writes to. Open it and copy the long ID from
 //    the address bar:  docs.google.com/spreadsheets/d/THIS-LONG-PART-IS-THE-ID/edit
-//    v3.4: cards go into the SAME file as bills (Tony, 2026-09-21: one file to
-//    check bills and vendors) - bills in tab "Uploads", cards in tab "Vendor
-//    Directory", which the app creates with its header row on the first card.
-//    The old separate "Vendor Database" sheet (1TBd6GP5...) is no longer written
-//    to and is left as it is. To split them again, put that ID back here.
-var SHEET_ID           = "17ZlM2FyRx5LPGFhgHnNOXRnePFGwlfFUZDrgwmJXbI4";       // 📄 Bills + cards
-var CARD_SHEET_ID      = SHEET_ID;                                             // 👤 Cards: same file
+//    v3.5: bills only - card mode was retired (Tony, 2026-09-22). The old
+//    "Vendor Database" sheet and its card photos are left as they are.
+var SHEET_ID           = "17ZlM2FyRx5LPGFhgHnNOXRnePFGwlfFUZDrgwmJXbI4";       // 📄 Bills
 
 // 3) A simple PIN your site staff type once to use the app. Change anytime.
 var CREW_PIN = "1234";
@@ -89,18 +86,13 @@ var GEMINI_BACKUP_MODEL = "gemini-2.5-flash";
 // Google: keep Gemini 3 at temperature 1.0 - lower values make it loop. Measured here:
 // at 0 it looped on a bill and lost that bill's total; at 1.0, no loops.
 var GEMINI_TEMP = 1.0;
-// BILLS only. Cards were never benchmarked on 3.6 and would share the bills'
-// 20-a-day allowance, so they keep exactly the v2.x setup (2.5, rising
-// temperature on a recitation retry) until they get their own benchmark.
-// v3.3: bills are read WITHOUT the forced JSON format (schema: false). With it, both
+// v3.3: bills are read WITHOUT the forced JSON format (no responseSchema). With it, both
 // models got stuck in the vendor name on a 15-bill PDF (3.6: 1 bill of 15; 2.5: 0,
 // looped); without it both read 15/15 with every total right, and 3.6 on the 5
 // single bills went 58 -> 77 fields right, 8/10 -> 10/10 totals (2026-09-21).
-// The prompt still asks for a JSON array and parseInvoices_ reads it either way.
+// The prompt still asks for a JSON array and parseInvoices_ reads it free-form.
 var BILL_AI   = { models: [GEMINI_MODEL, GEMINI_BACKUP_MODEL],
-                  temps: [GEMINI_TEMP, GEMINI_TEMP, GEMINI_TEMP], rescueTemp: GEMINI_TEMP,
-                  schema: false };
-var LEGACY_AI = { models: ["gemini-2.5-flash"], temps: [0, 0.4, 0.8], rescueTemp: 0.2 };
+                  temps: [GEMINI_TEMP, GEMINI_TEMP, GEMINI_TEMP], rescueTemp: GEMINI_TEMP };
 
 // ===================================================================
 //   You normally do not need to edit anything below this line.
@@ -197,85 +189,6 @@ var FIELD_MAP = {
   "total": "Total Invoice Amount"
 };
 
-var CARD_TAB = "Vendor Directory";
-
-var CARD_HEADERS = [
-  "Vendor ID", "Captured At", "Captured By",
-  "Company Name", "Brand / Trade Name", "Category", "Company Type",
-  "Contact Person", "Designation",
-  "Mobile 1", "Mobile 2", "Landline / Tel",
-  "Contact Email", "Company Email", "Address", "Website",
-  "Status", "Photo Link", "AI Raw", "Error"
-];
-
-var CARD_PROMPT = [
-  "You are reading a photo that may contain ONE OR MORE business cards.",
-  "Read the printed text on each card carefully (company logos, names, phone",
-  "numbers, emails, addresses).",
-  "Reply with ONLY a JSON ARRAY (no commentary, no markdown). Each element is",
-  "one business card with exactly these keys:",
-  "{",
-  '  "company_name": "full company / firm name, e.g. Johnson Lifts Private Limited (else empty)",',
-  '  "brand_name": "brand or trade name shown on the card, e.g. TnS (else empty)",',
-  '  "category": "what they sell or do, e.g. Toughened Glass, Lifts, Pre-engineered Buildings (else empty)",',
-  '  "company_type": "Private Limited / LLP / Proprietor etc. if stated (else empty)",',
-  '  "contact_person": "the person named on the card (else empty)",',
-  '  "designation": "their job title, e.g. Sales & Marketing (else empty)",',
-  '  "mobile_1": "primary mobile number with country code if shown (else empty)",',
-  '  "mobile_2": "second mobile number if a second one is printed (else empty)",',
-  '  "landline": "landline or STD telephone number (else empty)",',
-  '  "contact_email": "the individual person email if shown (else empty)",',
-  '  "company_email": "a general company email like info@ or sales@ (else empty)",',
-  '  "address": "full postal address as printed on the card (else empty)",',
-  '  "website": "company website URL (else empty)"',
-  "}",
-  "Rules:",
-  "- Return an ARRAY even if there is only one card (an array with one object).",
-  "- Make one object per SEPARATE card. Do not merge two cards.",
-  "- Read exactly what is printed, including the country code on phone numbers.",
-  "- If a field is not on the card, use an empty string.",
-  "- contact_person is a human name; company_name is the business."
-].join("\n");
-
-// Used when the staff send SEVERAL photos in one go - treated as the front,
-// back and extra sides of ONE SINGLE card. We ask for one combined record.
-var CARD_MERGE_PROMPT = [
-  "You are given SEVERAL photos that are different SIDES or VIEWS of ONE SINGLE",
-  "business card (for example the front and the back, or a close-up of the phone",
-  "numbers). They belong to the SAME company and the SAME person.",
-  "Combine everything visible across ALL the photos into ONE single record.",
-  "Reply with ONLY a JSON ARRAY containing EXACTLY ONE object, with these keys:",
-  "{",
-  '  "company_name":"", "brand_name":"", "category":"", "company_type":"",',
-  '  "contact_person":"", "designation":"", "mobile_1":"", "mobile_2":"",',
-  '  "landline":"", "contact_email":"", "company_email":"", "address":"", "website":""',
-  "}",
-  "Rules:",
-  "- Return an array with EXACTLY ONE object - never more than one.",
-  "- Merge the sides: if the front has the name and the back has an extra number,",
-  "  put BOTH into the one record. If the same value appears on two sides, keep it once.",
-  "- If two different mobile numbers appear, use mobile_1 and mobile_2.",
-  "- Read exactly what is printed, including the country code and any handwriting.",
-  "- If a field is nowhere on any side, use an empty string."
-].join("\n");
-
-var CARD_FIELD_MAP = {
-  "company_name":   "Company Name",
-  "brand_name":     "Brand / Trade Name",
-  "category":       "Category",
-  "company_type":   "Company Type",
-  "contact_person": "Contact Person",
-  "designation":    "Designation",
-  "mobile_1":       "Mobile 1",
-  "mobile_2":       "Mobile 2",
-  "landline":       "Landline / Tel",
-  "contact_email":  "Contact Email",
-  "company_email":  "Company Email",
-  "address":        "Address",
-  "website":        "Website"
-};
-
-
 /** Serve the phone app page. */
 function doGet() {
   return HtmlService.createHtmlOutputFromFile("Index")
@@ -285,7 +198,7 @@ function doGet() {
 }
 
 
-// ================  THE SHARED ENGINE (one path for both modes)  ================
+// ================  THE SHARED ENGINE (one path for every mode)  ================
 // Each mode says: which sheet/tab/columns, what to ask Gemini, how one AI
 // object becomes one row, and what to tell the phone. processUpload_ does
 // the rest, identically for every mode.
@@ -356,66 +269,18 @@ var MODES = {
       return { ok: true, id: ctx.id, status: warn || "Read - review", warn: warn,
                count: list.length, fields: out[0] };
     }
-  },
-
-  card: {
-    idPrefix: "V-", idRand: false,
-    sheetId: function () { return CARD_SHEET_ID; },
-    tab: CARD_TAB, headers: CARD_HEADERS,
-    // v3.4: cards had no anchors, so a reordered tab (e.g. after a hand "Copy to")
-    // would put phone numbers under Email with no error. Three headers that are NOT
-    // hand-renamed in the live tab (checked 2026-09-21: L "Contact", M "Email" are).
-    anchors: ["Company Name", "Mobile 1", "Status"],
-    ai: LEGACY_AI,                // not benchmarked on 3.6 yet - see BILL_AI
-    prompt: CARD_PROMPT, mergePrompt: CARD_MERGE_PROMPT, fieldKeys: Object.keys(CARD_FIELD_MAP),
-    folderProp: "CARD_FOLDER_ID", folderName: "Xtract Business Cards",
-    readFailMsg: "Could not read the card - try a clearer photo.",
-    dup: { cols: ["Company Name", "Contact Person"], require: "Company Name" },
-    row: function (data, n, total, ctx, out) {
-      var row = blankRowFor_(CARD_HEADERS);
-      row[colOf_(CARD_HEADERS, "Vendor ID")]   = (total > 1) ? (ctx.id + "-" + pad2_(n + 1)) : ctx.id;
-      row[colOf_(CARD_HEADERS, "Captured At")] = ctx.when;
-      row[colOf_(CARD_HEADERS, "Captured By")] = ctx.by;
-      row[colOf_(CARD_HEADERS, "Status")]      = "New - review";
-      // First line item only - see the note in bill.row. Rows share the Vendor ID prefix.
-      row[colOf_(CARD_HEADERS, "Photo Link")]  = (n === 0) ? ctx.photoLink : "";
-      row[colOf_(CARD_HEADERS, "AI Raw")]      = JSON.stringify(data).slice(0, 500);
-      for (var key in CARD_FIELD_MAP) {
-        var val = (data[key] == null) ? "" : String(data[key]).trim();
-        row[colOf_(CARD_HEADERS, CARD_FIELD_MAP[key])] = val;
-      }
-      out.push({ company: String(data.company_name || "").trim(),
-                 person:  String(data.contact_person || "").trim() });
-      return row;
-    },
-    errorRow: function (ctx, raw) {
-      var row = blankRowFor_(CARD_HEADERS);
-      row[colOf_(CARD_HEADERS, "Vendor ID")]   = ctx.id;
-      row[colOf_(CARD_HEADERS, "Captured At")] = ctx.when;
-      row[colOf_(CARD_HEADERS, "Captured By")] = ctx.by;
-      row[colOf_(CARD_HEADERS, "Status")]      = "ERROR";
-      row[colOf_(CARD_HEADERS, "Photo Link")]  = ctx.photoLink;
-      row[colOf_(CARD_HEADERS, "AI Raw")]      = String(raw).slice(0, 5000);
-      row[colOf_(CARD_HEADERS, "Error")]       = "AI did not return readable data.";
-      return row;
-    },
-    result: function (list, out, ctx, rows) {
-      return { ok: true, id: ctx.id, count: list.length,
-               warn: warnFrom_(rows, CARD_HEADERS),
-               first: { company: out[0].company, person: out[0].person } };
-    }
   }
 };
 
 // The names the phone calls — unchanged forever.
 function processInvoice(payload)   { return processUpload_("bill", payload); }
-function processCard(payload)      { return processUpload_("card", payload); }
-
-// v3.1: checklist mode retired. Only a phone still showing an OLD page can call
-// this; it gets a plain answer instead of "Script function not found". It saves,
-// reads and writes nothing.
-function processChecklist() {
-  return { ok: false, error: "Checklist upload has been retired - only Bill and Card are read now. Close and reopen the app." };
+// v3.1 / v3.5: checklist and card modes retired. Only a phone still showing an OLD
+// page can call these; it gets a plain answer instead of "Script function not
+// found". They save, read and write nothing.
+function processChecklist() { return retiredMode_("Checklist"); }
+function processCard()      { return retiredMode_("Card"); }
+function retiredMode_(what) {
+  return { ok: false, error: what + " upload has been retired - only bills are read now. Close and reopen the app." };
 }
 
 function processUpload_(modeKey, payload) {
@@ -479,7 +344,7 @@ function processUpload_(modeKey, payload) {
     var ai = M.ai;
     var g = null, raw = "", list = null, keep = null;
     for (var at = 0; at < ai.temps.length; at++) {
-      g    = callGemini_(parts, promptToUse, arraySchema_(M.fieldKeys), ai, ai.temps[at]);
+      g    = callGemini_(parts, promptToUse, ai, ai.temps[at]);
       raw  = g.text;
       list = tagModel_(parseInvoices_(raw, M.fieldKeys), g, ai);
       if (list && list.length) {
@@ -648,7 +513,7 @@ function blankRowFor_(headers) {
 // "Check GSTIN & total") so the PHONE can show them. The person holding the phone
 // is the only one who can re-shoot a bad GSTIN or stop a double-send - the office
 // sees the flag hours later. Returns "" when every row read cleanly.
-var PLAIN_STATUS = { "Read - review": 1, "New - review": 1, "ERROR": 1, "": 1 };
+var PLAIN_STATUS = { "Read - review": 1, "ERROR": 1, "": 1 };
 function warnFrom_(rows, headers) {
   if (!rows || !rows.length) return "";
   var at = colOf_(headers, "Status"), seen = {}, out = [];
@@ -662,7 +527,10 @@ function warnFrom_(rows, headers) {
 }
 
 // ---------------------  the single Gemini caller  ---------------------
-// v3.0: ai = the mode's settings (BILL_AI / LEGACY_AI); temp = this try's temperature.
+// v3.0: ai = the mode's settings (BILL_AI); temp = this try's temperature.
+// v3.3: no responseMimeType / responseSchema - the forced format made the AI get
+// stuck in the vendor name (a 15-bill PDF came back as 1 bill). Replies are read
+// free-form by parseInvoices_. v3.5: the cards that still used it are gone.
 // One read = the mode's main model, or its backup when the main one can't serve.
 // "Can't serve" = out of today's free quota (a 429 naming a PerDay quota - no
 // point waiting, switch at once), still busy after the waits (429/503), or
@@ -672,7 +540,7 @@ function warnFrom_(rows, headers) {
 // (Apps Script resets this flag for every upload).
 var mainOut_ = false;
 
-function callGemini_(parts, prompt, schema, ai, temp) {
+function callGemini_(parts, prompt, ai, temp) {
   var contentParts = [{ text: prompt }];
   for (var ci = 0; ci < parts.length; ci++) {
     contentParts.push({ inline_data: { mime_type: parts[ci].mime || "image/jpeg", data: parts[ci].b64 } });
@@ -685,11 +553,6 @@ function callGemini_(parts, prompt, schema, ai, temp) {
       thinkingConfig: { thinkingBudget: 0 }     // straight to the answer
     }
   };
-  // Cards keep the forced format (not benchmarked without it); bills don't - v3.3.
-  if (ai.schema !== false) {
-    body.generationConfig.responseMimeType = "application/json";   // pure JSON...
-    body.generationConfig.responseSchema   = schema;               // ...in this exact shape
-  }
   var hasBackup = ai.models.length > 1;
   var models = (mainOut_ && hasBackup) ? ai.models.slice(1) : ai.models;
   var perDay = 0, last = null;
@@ -839,7 +702,7 @@ function tryOcrRescue_(M, imgs, promptToUse) {
       + "\n\nNOTE: there is no photo this time. Below is OCR TEXT extracted from"
       + " the photo(s). Read the same fields from this text (it may contain OCR"
       + " mistakes - fix obvious ones like 0/O or 1/l):\n\n" + joined;
-    var g = callGemini_([], textPrompt, arraySchema_(M.fieldKeys), M.ai, M.ai.rescueTemp);
+    var g = callGemini_([], textPrompt, M.ai, M.ai.rescueTemp);
     var list = tagModel_(parseInvoices_(g.text, M.fieldKeys), g, M.ai);
     if (!list || !list.length) return null;
     for (var n = 0; n < list.length; n++) list[n]._src = "ocr";  // shows in AI Raw so the office knows
@@ -886,7 +749,7 @@ function driveOcrText_(b64, mime) {
 // Turn a Gemini stop-reason into a plain-English message the office can act on.
 function readFailReason_(M, reason, raw) {
   if (/^\s*\[\s*\]\s*$/.test(String(raw || "")))
-    return "Nothing found in this photo — check you picked the right button (Bill / Card).";
+    return "Nothing found in this file — is it a bill? Try a clearer, straighter photo.";
   if (reason === "MAX_TOKENS")
     return "The photo was too long or dense to read in one go — send ONE page at a time, or a clearer, straighter photo.";
   if (reason === "SAFETY" || reason === "PROHIBITED_CONTENT" || reason === "BLOCKLIST" || reason === "IMAGE_SAFETY")
@@ -996,13 +859,6 @@ function safeCell_(v) {
   return /^[=+\-@]/.test(s) ? ("'" + s) : s;
 }
 
-// The exact JSON shape Gemini must reply with (an array of objects whose
-// keys are the mode's field names, all strings).
-function arraySchema_(fieldKeys) {
-  var props = {};
-  for (var i = 0; i < fieldKeys.length; i++) props[fieldKeys[i]] = { type: "STRING" };
-  return { type: "ARRAY", items: { type: "OBJECT", properties: props } };
-}
 
 // Returns a usable Sheet ID for a mode, falling back to the Bills sheet
 // if the mode's own ID was left blank or still a placeholder.

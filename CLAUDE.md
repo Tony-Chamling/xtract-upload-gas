@@ -1,4 +1,4 @@
-# Xtract Upload — phone bill/card reader (Google Apps Script)
+# Xtract Upload — phone bill reader (Google Apps Script)
 
 **Resuming work here? Read `HANDOFF.md` first — it is the pick-up file.**
 Self-contained: assume no memory file and no prior chat.
@@ -30,10 +30,10 @@ Three things that matter before you touch anything:
   the key), then **Deploy a NEW version**. Saving alone changes nothing on the live link.
 
 ## Commands (these exist — don't invent others)
-- `npm test` → 91/91 logic checks
+- `npm test` → 81/81 logic checks
 - `py tools/bench_gemini.py selftest` → offline check of the model benchmark. Its `bench`
   command SENDS bill photos to Google and spends the daily free quota — ask Tony first.
-- `npm run test:frontend` → 27/27 DOM checks (jsdom)
+- `npm run test:frontend` → 25/25 DOM checks (jsdom)
 - No build step, no lint step.
 
 ## House style

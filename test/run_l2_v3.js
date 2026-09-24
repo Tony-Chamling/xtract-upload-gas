@@ -2,11 +2,8 @@
 // SECTION C: v2.3 office-protection mechanics — duplicate guard + sanity flags.
 // Oracle GSTINs come from the vendor-quotation-analyzer skill's gstin_check.py
 // selftest (known_valid list + its deliberately-broken example), NOT from this app.
-module.exports = function ({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H, CDH, PAY, BILL }) {
-
-const CARD = { company_name:'Bansal Hardware', contact_person:'Amit Bansal', brand_name:'',
-  category:'', company_type:'', designation:'', mobile_1:'+91 98200 11111', mobile_2:'',
-  landline:'', contact_email:'', company_email:'', address:'', website:'' };
+module.exports = function ({ t, eq, ok, makeEnv, loadGas, geminiOK, cell, H, PAY, BILL }) {
+// v3.5: the card tests (C9 duplicate, C12 narrowing, C16 renamed headers) went with card mode.
 
 t('C1 clean bill (valid GSTIN + total) stays "Read - review"', () => {
   const env = makeEnv(); const c = loadGas(env);
@@ -82,22 +79,9 @@ t('C8 blank invoice numbers are never called duplicates', () => {
   eq(cell(tab, 2, 'Status', H), 'Read - review');
 });
 
-t('C9 card captured twice -> Vendor Directory row 2 "Possible duplicate"', () => {
-  const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(geminiOK([CARD]));
-  env.fetchQueue.push(geminiOK([CARD]));
-  const r1 = c.processCard(PAY);
-  const r2 = c.processCard(PAY);
-  const tab = env.docs[c.CARD_SHEET_ID]._tabs['Vendor Directory'];
-  eq(cell(tab, 1, 'Status', CDH), 'New - review');
-  eq(cell(tab, 2, 'Status', CDH), 'Possible duplicate');
-  eq(r1.warn, '', 'first card is clean');
-  eq(r2.warn, 'Possible duplicate', 'the phone is told on the repeat');
-});
-
-// C11/C12 pin the v2.7 narrowing. C5/C9 above prove duplicates are still CAUGHT;
-// these prove the scan stayed cheap, which is the whole point of the change and is
-// otherwise invisible - a silent revert to reading every column passes C5 and C9.
+// C11 pins the v2.7 narrowing. C5 above proves duplicates are still CAUGHT; this
+// proves the scan stayed cheap, which is the whole point of the change and is
+// otherwise invisible - a silent revert to reading every column passes C5.
 t('C11 bill duplicate scan reads only the 2 key columns, not all of them', () => {
   const env = makeEnv(); const c = loadGas(env);
   env.fetchQueue.push(geminiOK([BILL]));
@@ -113,24 +97,6 @@ t('C11 bill duplicate scan reads only the 2 key columns, not all of them', () =>
   eq(rd.r, 2, 'skips the header row');
 });
 
-t('C12 card scan narrows to the key span and still spots the repeat', () => {
-  const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(geminiOK([CARD]));
-  env.fetchQueue.push(geminiOK([CARD]));
-  c.processCard(PAY);
-  env.calls.reads.length = 0;
-  c.processCard(PAY);
-  const rd = env.calls.reads.filter(x => x.r >= 2)[0];    // skip the row-1 header check
-  // Company Name .. Contact Person are NOT adjacent, so the span is wider than 2 -
-  // but it must still be a strict subset of the sheet, and cover both key columns.
-  const lo = CDH.indexOf('Company Name'), hi = CDH.indexOf('Contact Person');
-  eq(rd.c, lo + 1, 'starts at Company Name');
-  eq(rd.nc, hi - lo + 1, 'spans exactly Company Name..Contact Person');
-  ok(rd.nc < CDH.length, 'narrower than the full sheet (' + rd.nc + ' of ' + CDH.length + ')');
-  eq(cell(env.docs[c.CARD_SHEET_ID]._tabs['Vendor Directory'], 2, 'Status', CDH),
-     'Possible duplicate', 'narrowing did not break detection');
-});
-
 // v2.9 header guard. Rows are written by POSITION, so a sheet whose columns no
 // longer line up with the code must REFUSE the write, not scramble it. The live
 // header rows below were read from the real sheets on 2026-09-18 - including the
@@ -139,9 +105,6 @@ t('C12 card scan narrows to the key span and still spots the repeat', () => {
 const LIVE_BILL_V28 = ['Upload ID','Uploaded At','Uploaded By','Site','Status','Date','Invoice No.',
   'Vendor Name','Billed To','Vendor GSTIN','Vendor PAN','Bank Name','A/c No.','IFSC',
   'Total Invoice Amount','Photo Link','AI Raw','Error','Remarks'];
-const LIVE_CARD = ['Vendor ID\t','Captured At','Captured By','Company Name','Brand / Trade Name',
-  'Category\t','Company Type\t','Contact Person','Designation\t','Mobile 1','Mobile 2','Contact ',
-  'Email\t','Company Email        ','Address\t','Website\t','Status\t','Photo Link\t','AI Raw','        Error'];
 const FULL = Object.assign({}, BILL, { msme_id: 'UDYAM-WB-10-0012345', phone_1: '+91 98300 11111',
   phone_2: '', email: 'a@b.in', address: 'Strand Road' });
 function seed(env, id, tabName, rows) {
@@ -191,13 +154,6 @@ t('C15 correctly migrated sheet (5 inserted at L..P, Remarks now X, messy spacin
   eq(cell(tab, 2, 'Total Invoice Amount', H), '1,180.00');
   eq(tab.rows[1][23], 'entry complete', 'old Remarks untouched');
   eq(tab.rows[2].length, H.length, 'new row stops before Remarks');
-});
-
-t('C16 live card sheet with hand-renamed headers is NOT blocked', () => {
-  const env = makeEnv(); const c = loadGas(env);
-  seed(env, c.CARD_SHEET_ID, 'Vendor Directory', [LIVE_CARD]);
-  env.fetchQueue.push(geminiOK([CARD]));
-  eq(c.processCard(PAY).ok, true, 'card mode still writes');
 });
 
 t('C17 sheet grid narrower than the code expects -> refused with the plain reason', () => {

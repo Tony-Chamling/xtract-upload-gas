@@ -101,11 +101,14 @@ def shrink_like_phone(path):
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+KEY_LINE = "GEMINI_API_KEY"   # the office project; --test-key switches to GEMINI_TEST_KEY
+
+
 def api_key():
     for line in (XTRACT / "config.txt").read_text(encoding="utf-8").splitlines():
-        if line.startswith("GEMINI_API_KEY="):
+        if line.startswith(KEY_LINE + "="):
             return line.split("=", 1)[1].strip()
-    sys.exit("No GEMINI_API_KEY= line in VendorInvoices/config.txt")
+    sys.exit(f"No {KEY_LINE}= line in VendorInvoices/config.txt")
 
 
 def parse_spec(spec):
@@ -516,6 +519,9 @@ def cmd_selftest(_args):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--test-key", action="store_true",
+                    help="use GEMINI_TEST_KEY (Tony's second Google account, separate daily allowance) "
+                         "instead of the office key. 3.x models only: 2.5 is closed to new projects")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("selftest")
     p = sub.add_parser("probe")
@@ -532,6 +538,17 @@ def main():
     rs.add_argument("jsonl", nargs="+", help="one or more JSONL files, scored together")
     rs.add_argument("--code-rev")
     args = ap.parse_args()
+    if args.test_key:
+        # 2026-09-24: on a NEW Google project gemini-2.5-flash answers 404 "no longer available
+        # to new users" while the models list still shows it - refuse up front, don't spend calls.
+        global KEY_LINE
+        KEY_LINE = "GEMINI_TEST_KEY"
+        models = args.model if args.cmd == "probe" else (
+            [c.split("=", 1)[0] for c in args.config] if args.cmd == "bench" else [])
+        old = [m for m in models if m.startswith("gemini-2")]
+        if old:
+            sys.exit(f"--test-key can't serve {', '.join(old)} (2.x is closed to new projects) - "
+                     "bench those on the office key")
     {"selftest": cmd_selftest, "probe": cmd_probe, "bench": cmd_bench, "rescore": cmd_rescore}[args.cmd](args)
 
 

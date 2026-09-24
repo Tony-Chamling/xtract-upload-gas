@@ -4,9 +4,9 @@
 //   with responseMimeType + responseSchema: 3.6 -> 1 bill of 15 (vendor ran on), 2.5 -> 0 (looped)
 //   without them: 3.6 -> 15/15 bills, 15/15 totals; 2.5 (July code) -> 15/15, 15/15
 //   5 verified single bills on 3.6: 58 -> 77 fields right, 8/10 -> 10/10 totals.
-// Cards keep the forced format - they were never tested without it.
+// v3.5: cards (the only mode that still forced it) are retired, so NO request forces it.
 // Oracle values are worked out by hand from the rule, never copied from a run.
-module.exports = function ({ t, eq, ok, makeEnv, loadGas, geminiOK, gemini429, cell, H, PAY, BILL }) {
+module.exports = function ({ t, eq, ok, makeEnv, loadGas, geminiOK, geminiStop, http, gemini429, cell, H, PAY, BILL }) {
 
 const tabOf = (env, c) => env.docs[c.SHEET_ID]._tabs['Uploads'];
 const modelOf = call => (call.url.match(/models\/([^:]+):generateContent/) || [])[1];
@@ -35,11 +35,15 @@ t('H1 a bill read does NOT force the format, and keeps temp 1.0 / thinking off /
   eq(gc.maxOutputTokens, 16384);
 });
 
-t('H2 NEGATIVE: a card read STILL forces the format (bills-only change)', () => {
+t('H2 the OCR rescue read is free-form too: 4 AI calls (3 tries + rescue), none forced', () => {
   const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(geminiOK([{ company_name: 'Acme' }]));
-  c.processCard({ pin: '1234', name: 'Asha', b64: 'B64', mime: 'image/jpeg' });
-  eq(forced(env.calls.fetch[0]), true, 'card request still has the schema');
+  env.fetchQueue.push(geminiStop('RECITATION'), geminiStop('RECITATION'), geminiStop('RECITATION'),
+    http(200, JSON.stringify({ id: 'tmpdoc9' })), http(200, 'TATA STEEL INV-9 Total 1180'), http(204, ''),
+    geminiOK([BILL]));
+  eq(c.processInvoice(PAY).ok, true);
+  const ai = env.calls.fetch.filter(f => /generateContent/.test(f.url));
+  eq(ai.length, 4, 'three recitation tries + the rescue read');
+  eq(ai.filter(forced).length, 0, 'no forced format on any of them');
 });
 
 t('H3 a fenced free-form reply holding 15 bills -> 15 rows, IDs -01..-15, totals in order', () => {
