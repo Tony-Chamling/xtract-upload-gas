@@ -1,5 +1,9 @@
 /**********************************************************************
- *  XTRACT UPLOAD v3.5  -  Google Apps Script backend
+ *  XTRACT UPLOAD v3.6  -  Google Apps Script backend
+ *  (v3.6: a THIRD reader, gemini-3.5-flash-lite, after 3.6 and 2.5 - Google closed
+ *   2.5 to new projects and Google Cloud retires it 20 Oct 2026. Its rows are
+ *   flagged "Check total". It takes thinkingLevel, not thinkingBudget. testGeminiKey
+ *   now proves 2.5 with one real read - the model list lies for new projects.)
  *  (v3.5: card mode RETIRED (Tony, 2026-09-22) - 3 cards ever, all tests.
  *   BILLS ONLY. processCard stays as a stub so a phone still showing an OLD
  *   page gets a plain answer. The Vendor Database sheet and card photos are
@@ -83,6 +87,14 @@ var CREW_PIN = "1234";
 //    which has its own separate daily allowance.
 var GEMINI_MODEL        = "gemini-3.6-flash";
 var GEMINI_BACKUP_MODEL = "gemini-2.5-flash";
+// v3.6: a THIRD reader. Google closed 2.5 to new projects (18 Sep 2026) and Google Cloud
+// retires gemini-2.5-flash on 20 Oct 2026, while 3.6 answered 503 "high demand" for days
+// (22-24 Sep). 3.5-flash-lite, benched on the same 5 bills x 2 + the 15-bill June PDF
+// (2026-09-24): 74/80 fields, 9/10 totals, PDF 15/15 bills and totals. Its one bad total
+// dropped the decimal point ("digits only" read literally: 131422.00 -> 13142200), so
+// every row it reads is flagged "Check total". It REJECTS thinkingBudget 0 (HTTP 400) -
+// see thinkingFor_.
+var GEMINI_LAST_RESORT  = "gemini-3.5-flash-lite";
 // Google: keep Gemini 3 at temperature 1.0 - lower values make it loop. Measured here:
 // at 0 it looped on a bill and lost that bill's total; at 1.0, no loops.
 var GEMINI_TEMP = 1.0;
@@ -91,7 +103,7 @@ var GEMINI_TEMP = 1.0;
 // looped); without it both read 15/15 with every total right, and 3.6 on the 5
 // single bills went 58 -> 77 fields right, 8/10 -> 10/10 totals (2026-09-21).
 // The prompt still asks for a JSON array and parseInvoices_ reads it free-form.
-var BILL_AI   = { models: [GEMINI_MODEL, GEMINI_BACKUP_MODEL],
+var BILL_AI   = { models: [GEMINI_MODEL, GEMINI_BACKUP_MODEL, GEMINI_LAST_RESORT],
                   temps: [GEMINI_TEMP, GEMINI_TEMP, GEMINI_TEMP], rescueTemp: GEMINI_TEMP };
 
 // ===================================================================
@@ -215,7 +227,7 @@ var MODES = {
     folderProp: "PHOTO_FOLDER_ID", folderName: "Xtract Invoice Photos",
     readFailMsg: "Could not read the bill - try a clearer file.",
     dup: { cols: ["Invoice No.", "Vendor Name"], require: "Invoice No." },
-    ai: BILL_AI,                  // v3.0: 3.6 at 1.0, 2.5 as backup
+    ai: BILL_AI,                  // v3.0: 3.6 at 1.0, 2.5 as backup; v3.6: 3.5-flash-lite last
     overflowKey: "vendor_name",   // v3.0: the field the AI can run on in (see overflowed_)
     row: function (data, n, total, ctx, out) {
       var row = blankRowFor_(HEADERS);
@@ -240,7 +252,9 @@ var MODES = {
       // Sanity flags so the office reviews the risky rows first.
       var flags = [];
       if (!gstinLooksValid_(fields["Vendor GSTIN"])) flags.push("GSTIN");
-      if (!fields["Total Invoice Amount"]) flags.push("total");
+      // v3.6: the last-resort model once dropped a total's decimal point (100x too big,
+      // and not empty, so nothing else would catch it) - every row it reads is checked.
+      if (!fields["Total Invoice Amount"] || data._model === GEMINI_LAST_RESORT) flags.push("total");
       // v3.0: the AI ran on into the letterhead on every try - keep its first line
       // (cut to VENDOR_MAX) instead of a 2,000-character cell, and flag the row.
       if (fields["Vendor Name"].length > VENDOR_MAX) {
@@ -536,9 +550,11 @@ function warnFrom_(rows, headers) {
 // point waiting, switch at once), still busy after the waits (429/503), or
 // retired (404). Anything else - a bad key (403), a bad request (400) - would
 // fail on the backup too, so it throws as before.
-// Once the main model is out, the rest of this upload goes straight to the backup
-// (Apps Script resets this flag for every upload).
-var mainOut_ = false;
+// Once a model is out, the rest of this upload skips it (Apps Script resets this for
+// every upload). v3.6: EVERY model is remembered, not just the main one - with three,
+// a busy 2.5 otherwise replayed its whole 41 s wait ladder on each retry of the upload
+// (tester: 164 s asleep in one upload, against Apps Script's 6-minute limit).
+var modelOut_ = {};
 
 function callGemini_(parts, prompt, ai, temp) {
   var contentParts = [{ text: prompt }];
@@ -554,20 +570,43 @@ function callGemini_(parts, prompt, ai, temp) {
     }
   };
   var hasBackup = ai.models.length > 1;
-  var models = (mainOut_ && hasBackup) ? ai.models.slice(1) : ai.models;
-  var perDay = 0, last = null;
+  var models = ai.models.filter(function (x) { return !(hasBackup && modelOut_[x]); });
+  if (!models.length) models = ai.models.slice(-1);    // never an empty list: the last one tries again
+  var perDay = 0, last = null, codes = [];
   for (var m = 0; m < models.length; m++) {
-    var r = callModel_(models[m], body);
+    var r = callModel_(models[m], withThinking_(body, models[m]));
     if (r.reply) { r.reply.model = models[m]; return r.reply; }
     last = r;
-    if (r.perDay) perDay++;
-    if (hasBackup && models[m] === ai.models[0]) mainOut_ = true;
+    if (r.perDay) perDay++; else codes.push(r.code);
+    if (hasBackup) modelOut_[models[m]] = true;
   }
   if (perDay === models.length) {
     throw new Error("The free daily AI reading limit is used up - the photo is saved. " +
       "Send it again after 1:30 pm, when Google resets it.");
   }
+  if (perDay) {
+    // v3.6 (tester): a MIX - some models out for the day, the rest busy or retired - used
+    // to fall through to Google's raw JSON on the phone. Plain words, codes kept for debugging.
+    throw new Error("No reading model is free right now (" + perDay + " out for the day, the rest " +
+      "answered HTTP " + codes.join("/") +
+      ") - the photo is saved. Send it again after 1:30 pm, when Google resets it.");
+  }
   throw new Error("Gemini HTTP " + last.code + ": " + last.text.slice(0, 300));
+}
+
+// v3.6: the "thinking off" switch differs by model. 3.6 and 2.5 take thinkingBudget 0 (the
+// request they have always had, byte for byte); 3.5-flash-lite answers that with HTTP 400
+// "invalid argument" - which callModel_ rightly treats as unfixable - and takes
+// thinkingLevel "minimal" instead (0 thought tokens, measured 2026-09-24).
+var THINKING_LEVEL_ONLY = { "gemini-3.5-flash-lite": true };
+function thinkingFor_(model) {
+  return THINKING_LEVEL_ONLY[model] ? { thinkingLevel: "minimal" } : { thinkingBudget: 0 };
+}
+function withThinking_(body, model) {
+  var gc = {};
+  for (var k in body.generationConfig) gc[k] = body.generationConfig[k];
+  gc.thinkingConfig = thinkingFor_(model);
+  return { contents: body.contents, generationConfig: gc };
 }
 
 // Tag rows read by the backup model, so the office can see it in AI Raw.
@@ -653,7 +692,13 @@ function hideKey_(s) {
 // Run this from the Apps Script editor (pick it in the function list, press Run,
 // read the Execution log) after setting or changing the key. It asks Google for
 // the model LIST - free, it spends none of the 20-a-day reading allowance - and
-// says whether the key works and both reading models are there. Never prints the key.
+// says whether the key works and all three reading models are there. Never prints the key.
+// v3.6: the list is NOT proof for 2.5. Since 18 Sep 2026 a key from a NEW Google project
+// still LISTS gemini-2.5-flash but every read answers 404 "no longer available to new
+// users" (measured 2026-09-24). So one tiny text read of 2.5 follows - it spends one of
+// 2.5's reads, never 3.6's.
+var BACKUP_PROBE = { contents: [{ parts: [{ text: "Reply with the word OK." }] }],
+                     generationConfig: { temperature: 0, maxOutputTokens: 16, thinkingConfig: { thinkingBudget: 0 } } };
 function testGeminiKey() {
   var msg, k = geminiKey_();
   if (!k) {
@@ -668,12 +713,28 @@ function testGeminiKey() {
               "(the one saved now is " + k.length + " characters long).";
       } else {
         var names = (JSON.parse(resp.getContentText()).models || []).map(function (m) { return m.name; });
-        var gone = [GEMINI_MODEL, GEMINI_BACKUP_MODEL].filter(function (m) {
+        var gone = BILL_AI.models.filter(function (m) {
           return names.indexOf("models/" + m) < 0;
         });
-        msg = gone.length
-          ? "KEY WORKS, but Google no longer lists " + gone.join(" and ") + " - bills will fail over or stop. Tell Claude."
-          : "OK - the key works and both reading models are there (" + GEMINI_MODEL + ", " + GEMINI_BACKUP_MODEL + ").";
+        if (gone.length) {
+          msg = "KEY WORKS, but Google no longer lists " + gone.join(" and ") + " - bills will fail over or stop. Tell Claude.";
+        } else {
+          var p = UrlFetchApp.fetch("https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_BACKUP_MODEL
+            + ":generateContent?key=" + k, { method: "post", contentType: "application/json",
+              payload: JSON.stringify(BACKUP_PROBE), muteHttpExceptions: true });
+          var pc = p.getResponseCode();
+          if (pc === 200) {
+            msg = "OK - the key works, all three reading models are there (" + BILL_AI.models.join(", ") +
+                  "), and " + GEMINI_BACKUP_MODEL + " really reads for this key.";
+          } else if (pc === 404) {
+            msg = "KEY WORKS, but this key's Google project cannot use " + GEMINI_BACKUP_MODEL + " (Google closed it " +
+                  "to NEW projects) - the backup is dead and bills rely on " + GEMINI_MODEL + " and " +
+                  GEMINI_LAST_RESORT + " alone. Use a key made in the ORIGINAL project. Tell Claude.";
+          } else {
+            msg = "KEY WORKS and all three models are listed, but " + GEMINI_BACKUP_MODEL + " could not be checked " +
+                  "just now (HTTP " + pc + ", usually Google being busy) - run this again later.";
+          }
+        }
       }
     } catch (e) {
       msg = "COULD NOT REACH GOOGLE - " + hideKey_(String(e));

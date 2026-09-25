@@ -14,8 +14,13 @@ function driveSpy(env) {
   env.g.DriveApp.createFolder  = function (nm) { n.drive++; return mk(nm); };
   return n;
 }
-const LIST_BOTH = { getResponseCode: () => 200, getContentText: () => JSON.stringify({ models: [
-  { name: 'models/gemini-2.5-flash' }, { name: 'models/gemini-3.6-flash' }, { name: 'models/other' }] }) };
+const LIST_ALL = { getResponseCode: () => 200, getContentText: () => JSON.stringify({ models: [
+  { name: 'models/gemini-2.5-flash' }, { name: 'models/gemini-3.6-flash' },
+  { name: 'models/gemini-3.5-flash-lite' }, { name: 'models/other' }] }) };
+// The 24 Sep 2026 reply, verbatim, to a 2.5 read from a key in a NEW Google project.
+const NEW_PROJECT_404 = { getResponseCode: () => 404, getContentText: () => JSON.stringify({ error: { code: 404,
+  message: 'This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.6-flash for the latest features and improvements.',
+  status: 'NOT_FOUND' } }) };
 
 t('G1 the read uses the key saved in Script Properties', () => {
   const env = makeEnv(); env.props.GEMINI_API_KEY = 'k-123';
@@ -87,25 +92,49 @@ t('G8 testGeminiKey: not set -> NOT SET, no call to Google', () => {
   ok(/^NOT SET/.test(m), m); eq(env.calls.fetch.length, 0);
 });
 
-t('G9 testGeminiKey: good key -> OK via the FREE model list (no reading quota spent)', () => {
+t('G9 testGeminiKey: good key -> the free model list, then ONE tiny read of 2.5 (never 3.6)', () => {
   const env = makeEnv(); env.props.GEMINI_API_KEY = 'k-SECRET-9';
   const c = loadGas(env);
-  env.fetchQueue.push(LIST_BOTH);
+  env.fetchQueue.push(LIST_ALL, geminiOK([BILL]));
   const m = c.testGeminiKey();
-  ok(/^OK/.test(m), m);
-  eq(env.calls.fetch.length, 1, 'one call');
-  ok(/\/v1beta\/models\?/.test(env.calls.fetch[0].url) && !/generateContent/.test(env.calls.fetch[0].url), 'model list, not a read');
-  eq(env.calls.fetch[0].payload, null, 'nothing sent');
+  ok(/^OK/.test(m) && /really reads/.test(m), m);
+  eq(env.calls.fetch.length, 2, 'the list + one probe read');
+  ok(/\/v1beta\/models\?/.test(env.calls.fetch[0].url) && !/generateContent/.test(env.calls.fetch[0].url), 'model list first');
+  eq(env.calls.fetch[0].payload, null, 'nothing sent with the list');
+  ok(/models\/gemini-2\.5-flash:generateContent/.test(env.calls.fetch[1].url),
+     'the probe reads 2.5 - 3.6\'s 20-a-day allowance is untouched: ' + env.calls.fetch[1].url);
+  ok(env.calls.fetch[1].payload.generationConfig.maxOutputTokens <= 16, 'a tiny text read, no bill');
   ok(m.indexOf('k-SECRET-9') < 0, 'key never printed');
 });
 
-t('G10 testGeminiKey: 3.6 gone from the list -> says so by name', () => {
+t('G10 testGeminiKey: 3.6 or the last resort gone from the list -> says so by name, no probe read', () => {
   const env = makeEnv(); env.props.GEMINI_API_KEY = 'k-1';
   const c = loadGas(env);
   env.fetchQueue.push({ getResponseCode: () => 200, getContentText: () =>
     JSON.stringify({ models: [{ name: 'models/gemini-2.5-flash' }] }) });
   const m = c.testGeminiKey();
-  ok(/^KEY WORKS/.test(m) && /gemini-3\.6-flash/.test(m) && !/gemini-2\.5-flash/.test(m), m);
+  ok(/^KEY WORKS/.test(m) && /gemini-3\.6-flash/.test(m) && /gemini-3\.5-flash-lite/.test(m) &&
+     !/gemini-2\.5-flash[^-]/.test(m), m);
+  eq(env.calls.fetch.length, 1, 'no read spent when the list already says no');
+});
+
+// v3.6 - THE trap that the list alone missed (measured 2026-09-24): a key from a NEW Google
+// project LISTS 2.5 but every 2.5 read answers 404. The old check said "OK" to that key.
+t('G12 testGeminiKey: key from a NEW project -> 2.5 listed but 404 on a read -> says the backup is dead', () => {
+  const env = makeEnv(); env.props.GEMINI_API_KEY = 'k-1';
+  const c = loadGas(env);
+  env.fetchQueue.push(LIST_ALL, NEW_PROJECT_404);
+  const m = c.testGeminiKey();
+  ok(!/^OK/.test(m), 'must NOT say OK: ' + m);
+  ok(/^KEY WORKS/.test(m) && /cannot use gemini-2\.5-flash/.test(m) && /ORIGINAL project/.test(m), m);
+});
+
+t('G13 testGeminiKey: 2.5 busy (503) on the probe -> "could not be checked", never OK, never "dead"', () => {
+  const env = makeEnv(); env.props.GEMINI_API_KEY = 'k-1';
+  const c = loadGas(env);
+  env.fetchQueue.push(LIST_ALL, { getResponseCode: () => 503, getContentText: () => 'busy' });
+  const m = c.testGeminiKey();
+  ok(/could not be checked/.test(m) && /HTTP 503/.test(m) && !/^OK/.test(m) && !/dead/.test(m), m);
 });
 
 t('G11 testGeminiKey: rejected key / no network -> plain answer, key never printed', () => {

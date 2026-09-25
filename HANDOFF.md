@@ -12,7 +12,9 @@ assume no memory file, no prior chat.
 
 **What it is:** site staff photograph a bill on their phone → Google Apps Script web
 app → Gemini reads it → a row lands in a Google Sheet. Live v3.3 still shows Bill / Card;
-v3.5 (built, not deployed) is bills only — Card retired 2026-09-22.
+v3.5 (committed, not deployed) is bills only — Card retired 2026-09-22. v3.6 (built, not
+deployed) adds a THIRD reader, gemini-3.5-flash-lite — **deploy before 20 Oct 2026**, when
+Google Cloud retires 2.5 (the backup).
 
 ---
 
@@ -33,7 +35,9 @@ anything, and there is nothing to retype. `geminiKey_()` reads it (trimmed; blan
 `PASTE-YOUR…` = not set). No key → `processUpload_` refuses right after the PIN check,
 **before** any Drive save, with "The app's AI key is not set up yet…". The phone keeps
 the photo for Retry. `testGeminiKey()` (run from the editor) checks the key against
-Google's free model list and never prints it. `hideKey_()` strips the key out of any error
+Google's free model list and never prints it; **v3.6 adds one tiny real read of 2.5**, because a
+key from a NEW Google project LISTS 2.5 yet 404s on every read — the list alone said "OK".
+**Rotate the key only INSIDE the office project; a new project kills the 2.5 backup.** `hideKey_()` strips the key out of any error
 sent to the phone, because a network error can quote the request URL.
 
 **Switched over 2026-09-21** (the property sits next to PHOTO_/CARD_/CHECKLIST_FOLDER_ID —
@@ -187,6 +191,31 @@ one who can re-shoot a bill or stop a double-send, so they must be told, not jus
   `thinkingBudget: 0`, one request and one `setValues` are already done.
 
 ---
+
+## v3.6 (built 2026-09-24, NOT deployed — deploy before 20 Oct) — a third reader
+
+**Why:** Gemini changelog 18 Sep 2026 closed the 2.5 models to new projects; Google Cloud's
+lifecycle table retires gemini-2.5-flash **20 Oct 2026** (the Gemini API page says "no date",
+but 2.0-flash died on both pages' same day). 3.6 answered 503 "high demand" for days (22–24
+Sep), so the live app was leaning on 2.5 — which is going. Cloud names 3.5-flash-lite as 2.5's
+replacement (lifecycle to Jul 2027).
+**What:** `BILL_AI.models` = [3.6, 2.5, `GEMINI_LAST_RESORT` = gemini-3.5-flash-lite].
+- `thinkingFor_` / `withThinking_`: 3.6 + 2.5 keep `thinkingBudget: 0` byte for byte;
+  3.5-lite gets `thinkingLevel: "minimal"` — it answers `thinkingBudget: 0` with **HTTP 400**,
+  which `callModel_` treats as unfixable, so a plain name swap would fail EVERY read.
+- Every row 3.5-lite reads = Status **"Check total"** (+ phone warning). Bench (5 bills × 2 +
+  June PDF, `--test-key`): 74/80 fields, 9/10 totals, PDF 15/15 bills + totals. Its one bad
+  total dropped the decimal (131422.00 → 13142200): the prompt says "digits only" and a decimal
+  point is not a digit. **Not fixed in the prompt** — that needs a 3.6 re-bench, impossible
+  while 3.6 503s. PARKED: reword to "digits and one decimal point", bench on 3.6 + 2.5 + 3.5-lite.
+- `modelOut_` replaces `mainOut_`: ANY model that fails is skipped for the rest of the upload
+  (tester: a busy 2.5 replayed its 41 s ladder per retry — 164 s asleep in one upload).
+- A mix of "out for the day" + another failure now says so in plain words (was raw Google JSON).
+- `testGeminiKey`: all three listed + one real 2.5 read (see the key section above).
+**Tests:** logic 81 → **88** (E4/E20 for three models; E21–E25; G9/G10 updated; G12–G13). DOM 25/25.
+7 deliberate mutations, all caught. Tester round 1: ship with caveats → both fixed; round 2: see
+the commit. **Deploy:** re-paste BOTH files, Deploy NEW version (no new scope, no sheet change),
+then run `testGeminiKey` from the editor — expect "OK … really reads for this key."
 
 ## v3.5 (built 2026-09-22; committed 2026-09-24, NOT deployed) — card mode retired
 

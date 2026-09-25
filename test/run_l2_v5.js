@@ -9,7 +9,7 @@
 // Oracle values are written out by hand, never copied from the app's output.
 module.exports = function ({ t, eq, ok, makeEnv, loadGas, geminiOK, gemini503, gemini429, geminiStop, http, cell, H, PAY, BILL }) {
 
-const MAIN = 'gemini-3.6-flash', BACKUP = 'gemini-2.5-flash';
+const MAIN = 'gemini-3.6-flash', BACKUP = 'gemini-2.5-flash', LAST = 'gemini-3.5-flash-lite';   // v3.6: LAST
 const modelOf = call => (call.url.match(/models\/([^:]+):generateContent/) || [])[1];
 const tabOf = (env, c) => env.docs[c.SHEET_ID]._tabs['Uploads'];
 const bill = extra => Object.assign({}, BILL, extra);
@@ -51,14 +51,14 @@ t('E3 NEGATIVE: a per-MINUTE 429 waits and retries 3.6, no fallback', () => {
   eq(env.calls.sleeps.join(','), '3000', 'one 3 s wait');
 });
 
-t('E4 both models out for the day -> plain message, photo kept, no waiting', () => {
+t('E4 all three models out for the day -> plain message, photo kept, no waiting', () => {
   const env = makeEnv(); const c = loadGas(env);
-  env.fetchQueue.push(gemini429(true), gemini429(true));
+  env.fetchQueue.push(gemini429(true), gemini429(true), gemini429(true));
   const r = c.processInvoice(PAY);
   eq(r.ok, false);
   ok(/daily/i.test(r.error) && /saved/i.test(r.error), 'plain reason: ' + r.error);
   ok(!/RESOURCE_EXHAUSTED|\{/.test(r.error), 'no raw Google JSON on the phone: ' + r.error);
-  eq(env.calls.fetch.length, 2);
+  eq(env.calls.fetch.map(modelOf).join(','), [MAIN, BACKUP, LAST].join(','));
   eq(env.calls.sleeps.length, 0);
 });
 
@@ -151,16 +151,79 @@ t('E13 NEGATIVE: a real 60-character firm name is left alone, no re-read', () =>
 // E14, E16, E17, E19 pinned card mode's separate 2.5 setup (LEGACY_AI); both went in v3.5.
 // E19 was also the ONLY test of "every model failed" (tester, v3.5) - kept here for bills.
 // By hand from the rule: each model gets 1 try + 4 waits (3/6/12/20 s) = 5 calls; 503
-// that outlasts the waits goes to the backup, which does the same; then the last error.
-t('E20 both bill models overloaded (503) through every wait -> 10 calls, 8 waits, plain 503 error', () => {
+// that outlasts the waits goes to the next model, which does the same; then the last error.
+// v3.6: three models -> 15 calls, 12 waits = 123 s asleep, well inside Apps Script's 6 min.
+t('E20 all three bill models overloaded (503) through every wait -> 15 calls, 12 waits, plain 503 error', () => {
   const env = makeEnv(); const c = loadGas(env);
-  for (let i = 0; i < 10; i++) env.fetchQueue.push(gemini503());
+  for (let i = 0; i < 15; i++) env.fetchQueue.push(gemini503());
   const r = c.processInvoice(PAY);
   eq(r.ok, false);
   eq(r.error, 'Error: Gemini HTTP 503: busy', 'the last error, as before');
-  eq(env.calls.fetch.map(modelOf).join(','), [MAIN, MAIN, MAIN, MAIN, MAIN,
-    BACKUP, BACKUP, BACKUP, BACKUP, BACKUP].join(','), '5 on 3.6, then 5 on 2.5');
-  eq(env.calls.sleeps.join(','), '3000,6000,12000,20000,3000,6000,12000,20000');
+  const five = m => [m, m, m, m, m];
+  eq(env.calls.fetch.map(modelOf).join(','), five(MAIN).concat(five(BACKUP), five(LAST)).join(','),
+     '5 on 3.6, 5 on 2.5, then 5 on 3.5-flash-lite');
+  eq(env.calls.sleeps.join(','), '3000,6000,12000,20000,3000,6000,12000,20000,3000,6000,12000,20000');
+});
+
+// v3.6 (2026-09-24): 2.5 is closed to new projects and Google Cloud retires it 20 Oct; 3.6
+// answered 503 for days. The last resort must actually be REACHED, sent the thinking switch
+// it accepts (it 400s on thinkingBudget), and its rows flagged - it once dropped a decimal.
+t('E21 3.6 busy + 2.5 retired (404) -> 3.5-flash-lite reads it, tagged, flagged "Check total"', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(gemini503(), gemini503(), gemini503(), gemini503(), gemini503(),
+    http(404, JSON.stringify({ error: { code: 404, message: 'models/gemini-2.5-flash is no longer available to new users' } })),
+    geminiOK([BILL]));
+  const r = c.processInvoice(PAY);
+  eq(r.ok, true);
+  eq(env.calls.fetch.map(modelOf).slice(-2).join(','), BACKUP + ',' + LAST);
+  const tab = tabOf(env, c);
+  ok(/"_model":"gemini-3\.5-flash-lite"/.test(cell(tab, 1, 'AI Raw', H)), 'office can see which model read it');
+  eq(cell(tab, 1, 'Status', H), 'Check total', 'total present and fine, still flagged for the last resort');
+  eq(r.warn, 'Check total', 'the phone is told too');
+});
+
+t('E22 the thinking switch per model: 3.6 + 2.5 keep thinkingBudget 0 byte for byte, 3.5-lite gets thinkingLevel', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(gemini429(true), gemini429(true), geminiOK([BILL]));
+  eq(c.processInvoice(PAY).ok, true);
+  const tc = env.calls.fetch.map(f => JSON.stringify(f.payload.generationConfig.thinkingConfig));
+  eq(tc.join(' | '), '{"thinkingBudget":0} | {"thinkingBudget":0} | {"thinkingLevel":"minimal"}');
+  const gc = env.calls.fetch.map(f => f.payload.generationConfig);
+  eq(gc.map(g => g.temperature + '/' + g.maxOutputTokens).join(','), '1/16384,1/16384,1/16384', 'nothing else differs');
+  ok(env.calls.fetch.every(f => !('responseSchema' in f.payload.generationConfig)), 'still free-form (v3.3)');
+});
+
+// Tester v3.6 round 1, its exact scenario: 3.6 and 2.5 busy through every wait, 3.5-lite
+// stops on RECITATION twice then reads. Before the fix 2.5's 41 s ladder replayed on each of
+// the 3 tries (15 calls on 2.5, 164 s asleep). By hand: 3.6 x5 + 2.5 x5 once, then 3.5-lite only.
+t('E24 a model that failed is SKIPPED for the rest of the upload - 2.5 is not re-waited on each retry', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  for (let i = 0; i < 10; i++) env.fetchQueue.push(gemini503());
+  env.fetchQueue.push(geminiStop('RECITATION'), geminiStop('RECITATION'), geminiOK([BILL]));
+  const r = c.processInvoice(PAY);
+  eq(r.ok, true);
+  const five = m => [m, m, m, m, m];
+  eq(env.calls.fetch.map(modelOf).join(','), five(MAIN).concat(five(BACKUP), [LAST, LAST, LAST]).join(','));
+  eq(env.calls.sleeps.reduce((a, b) => a + b, 0), 82000, 'two ladders of 41 s, not four');
+});
+
+// Tester v3.6 round 1 (pre-existing since v3.0, wider with three models): a MIX of "out for
+// the day" and another failure fell through to Google's raw JSON on the phone - E4's promise.
+t('E25 3.6 retired (404) + the other two out for the day -> plain words, no raw Google JSON', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(http(404, JSON.stringify({ error: { code: 404, message: 'models/gemini-3.6-flash is not found' } })),
+    gemini429(true), gemini429(true));
+  const r = c.processInvoice(PAY);
+  eq(r.ok, false);
+  ok(!/RESOURCE_EXHAUSTED|\{/.test(r.error), 'no raw Google JSON on the phone: ' + r.error);
+  ok(/2 out for the day/.test(r.error) && /HTTP 404/.test(r.error) && /saved/.test(r.error), r.error);
+});
+
+t('E23 NEGATIVE: a clean bill read by 2.5 is NOT flagged - only the last resort is', () => {
+  const env = makeEnv(); const c = loadGas(env);
+  env.fetchQueue.push(gemini429(true), geminiOK([BILL]));
+  eq(c.processInvoice(PAY).ok, true);
+  eq(cell(tabOf(env, c), 1, 'Status', H), 'Read - review');
 });
 
 t('E18 the bill OCR rescue also runs at 1.0 on 3.6', () => {
